@@ -49,6 +49,8 @@ final class BiliClient {
     let session: URLSession
     private var wbiKeys: WBIKeys?
     private let cookieStoreKey = "bili.cookies.v1"
+    /// 登录态缓存：HTTPCookieStorage 每次读取都会同步系统存储，避免在视图刷新时反复调用。
+    private var loginStateCache: Bool?
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -65,7 +67,10 @@ final class BiliClient {
     // MARK: - Cookie
 
     var isLoggedIn: Bool {
-        cookieValue("SESSDATA")?.isEmpty == false
+        if let loginStateCache { return loginStateCache }
+        let value = cookieValue("SESSDATA")?.isEmpty == false
+        loginStateCache = value
+        return value
     }
 
     func cookieValue(_ name: String) -> String? {
@@ -83,6 +88,7 @@ final class BiliClient {
         props[.expires] = Date().addingTimeInterval(60 * 60 * 24 * 365)
         if let cookie = HTTPCookie(properties: props) {
             HTTPCookieStorage.shared.setCookie(cookie)
+            loginStateCache = nil
         }
     }
 
@@ -92,7 +98,11 @@ final class BiliClient {
             guard cookie.domain.contains("bilibili") || cookie.domain.contains("biligame") || cookie.domain.contains("hdslb") else { return nil }
             return ["name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path]
         }
-        UserDefaults.standard.set(payload, forKey: cookieStoreKey)
+        // 写 UserDefaults 可能触发磁盘同步，放到后台队列，避免请求返回时卡住主线程。
+        let key = cookieStoreKey
+        DispatchQueue.global(qos: .utility).async {
+            UserDefaults.standard.set(payload, forKey: key)
+        }
     }
 
     /// 跨域换票拿到的 Cookie 可能挂在 .biligame.com 下，统一补一份 .bilibili.com 的。
@@ -122,6 +132,7 @@ final class BiliClient {
         let cookies = HTTPCookieStorage.shared.cookies ?? []
         cookies.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
         UserDefaults.standard.removeObject(forKey: cookieStoreKey)
+        loginStateCache = nil
         wbiKeys = nil
     }
 
@@ -181,7 +192,8 @@ final class BiliClient {
             throw BiliError.http(http.statusCode)
         }
         do {
-            let wrapper = try JSONDecoder().decode(BiliResponse<T>.self, from: data)
+            // 首页推荐、空间列表等响应体积较大，解析放到后台线程，避免阻塞主线程造成界面卡顿。
+            let wrapper = try await decodeResponse(data, as: T.self)
             if wrapper.code != 0 {
                 throw BiliError.api(code: wrapper.code, message: wrapper.message ?? "")
             }
@@ -195,6 +207,12 @@ final class BiliClient {
         } catch {
             throw BiliError.decoding("数据解析失败")
         }
+    }
+
+    /// 非隔离的解析入口：从主线程调用时会切到后台线程执行。
+    private nonisolated func decodeResponse<T: Decodable>(_ data: Data,
+                                                         as type: T.Type) async throws -> BiliResponse<T> {
+        try JSONDecoder().decode(BiliResponse<T>.self, from: data)
     }
 
     func getRaw(_ urlString: String, params: [String: String] = [:], referer: String) async throws -> Data {

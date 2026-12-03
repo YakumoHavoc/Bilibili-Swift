@@ -155,6 +155,8 @@ final class PlayerViewModel: ObservableObject {
     @Published var liveEnded = false
     @Published var liveEndFrame: NSImage?
     private var keyHintTask: Task<Void, Never>?
+    /// 直播流中断后的重连续播任务，避免重复触发。
+    private var liveReconnectTask: Task<Void, Never>?
     @Published var pages: [VideoPage] = []
     @Published var currentPageIndex = 0
     @Published var isLoadingComments = false
@@ -255,8 +257,13 @@ final class PlayerViewModel: ObservableObject {
                 // 多窗口时只处理当前播放项自己的结束通知。
                 if let item = notification.object as? AVPlayerItem,
                    item !== self.player.currentItem { return }
-                self.isPlaying = false
-                if self.isLive { self.handleLiveEnded() }
+                if self.isLive {
+                    // 直播 HLS 播放列表播完或 CDN 分片过期时也会走到这里，
+                    // 先尝试重新拉流续播，房间确实下播才提示直播结束。
+                    self.handleLiveStreamInterruption()
+                } else {
+                    self.isPlaying = false
+                }
             }
         }
 
@@ -269,8 +276,11 @@ final class PlayerViewModel: ObservableObject {
                 guard let self else { return }
                 if let item = notification.object as? AVPlayerItem,
                    item !== self.player.currentItem { return }
-                self.isPlaying = false
-                if self.isLive { self.handleLiveEnded() }
+                if self.isLive {
+                    self.handleLiveStreamInterruption()
+                } else {
+                    self.isPlaying = false
+                }
             }
         }
 
@@ -440,6 +450,8 @@ final class PlayerViewModel: ObservableObject {
     private func loadLive(roomID: Int) async throws {
         isLive = true
         isRecordingPlayback = false
+        liveReconnectTask?.cancel()
+        liveReconnectTask = nil
         liveRoomID = roomID
         liveStart = Date()
         setCurrentTime(0)
@@ -523,7 +535,7 @@ final class PlayerViewModel: ObservableObject {
 
     /// 直播卡顿兜底：长时间停在「缓冲中」说明当前节点带宽不足，换一条更快的节点重连。
     private func handleLiveStatusChange() {
-        guard isLive, isPlaying else {
+        guard isLive, isPlaying, liveReconnectTask == nil else {
             stallSince = nil
             return
         }
@@ -540,7 +552,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     private func recoverStalledLive() async {
-        guard isLive, isPlaying, !liveEnded, let roomID = liveRoomID,
+        guard isLive, isPlaying, !liveEnded, liveReconnectTask == nil, let roomID = liveRoomID,
               let since = stallSince,
               Date().timeIntervalSince(since) >= 4,
               player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
@@ -1086,6 +1098,8 @@ final class PlayerViewModel: ObservableObject {
 
     func stop() {
         playGeneration += 1
+        liveReconnectTask?.cancel()
+        liveReconnectTask = nil
         reportHistoryBeforeStopping()
         historyTask?.cancel()
         historyTask = nil
@@ -1157,10 +1171,51 @@ final class PlayerViewModel: ObservableObject {
         }
     }
 
+    /// 直播流意外中断（播放列表播完、CDN 分片过期、断流）时先重新拉流续播。
+    /// 只有确认房间已经下播（live_status == 0 或多次拉流都失败）才提示直播结束。
+    private func handleLiveStreamInterruption() {
+        guard isLive, !liveEnded, let roomID = liveRoomID, liveReconnectTask == nil else { return }
+        liveReconnectTask = Task { [weak self] in
+            guard let self else { return }
+            var reconnected = false
+            for attempt in 0..<3 {
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                }
+                if Task.isCancelled { break }
+                do {
+                    let info = try await BiliAPI.livePlayInfo(roomID: roomID, qn: self.selectedQuality)
+                    // 房间已下播，不再重试。
+                    if info.live_status == 0 { break }
+                    let candidates = BiliAPI.liveStreamCandidates(from: info)
+                    guard let url = await self.pickLiveStreamURL(candidates) else { continue }
+                    if Task.isCancelled { break }
+                    self.currentLiveURL = url
+                    let item = AVPlayerItem(asset: AVURLAsset(url: url, options: self.assetOptions()))
+                    item.preferredForwardBufferDuration = 2
+                    self.setCurrentItem(item)
+                    self.liveEnded = false
+                    self.liveFrameReady = false
+                    self.isPlaying = true
+                    self.player.play()
+                    reconnected = true
+                    break
+                } catch {
+                    continue
+                }
+            }
+            if !reconnected, !Task.isCancelled {
+                self.handleLiveEnded()
+            }
+            self.liveReconnectTask = nil
+        }
+    }
+
     /// 直播结束/断流：抓住最后一帧作为静态画面，避免窗口变成纯黑。
     private func handleLiveEnded() {
         guard !liveEnded else { return }
         liveEnded = true
+        isPlaying = false
         if let frame = captureLiveFrame() { liveEndFrame = frame }
     }
 

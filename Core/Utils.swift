@@ -21,6 +21,21 @@ enum ImageURL {
 }
 
 enum Fmt {
+    /// DateFormatter 创建开销较大，列表里逐行创建会拖慢滚动，统一缓存复用（仅主线程使用）。
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static let fullDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
+
     static func count(_ value: Int) -> String {
         switch value {
         case ..<0:
@@ -67,18 +82,12 @@ enum Fmt {
         if delta < 3600 { return "\(Int(delta / 60))分钟前" }
         if delta < 86400 { return "\(Int(delta / 3600))小时前" }
         if delta < 86400 * 30 { return "\(Int(delta / 86400))天前" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        return dayFormatter.string(from: date)
     }
 
     static func fullDate(_ timestamp: Int) -> String {
         guard timestamp > 0 else { return "" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+        return fullDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
     }
 
     static func stripHTML(_ text: String) -> String {

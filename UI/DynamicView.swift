@@ -953,6 +953,12 @@ struct DynamicImageGallery: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
                 .onTapGesture { onOpen(urls, 0) }
+                .contextMenu {
+                    Button("存储图片…") {
+                        Task { _ = await ImageSaver.save(urlString: image.url,
+                                                         suggestedName: ImageSaver.fileName(for: image.url)) }
+                    }
+                }
                 .help("查看原图")
         } else {
             let columns = Array(repeating: GridItem(.fixed(112), spacing: 6),
@@ -964,6 +970,12 @@ struct DynamicImageGallery: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                         .onTapGesture { onOpen(urls, index) }
+                        .contextMenu {
+                            Button("存储图片…") {
+                                Task { _ = await ImageSaver.save(urlString: image.url,
+                                                                 suggestedName: ImageSaver.fileName(for: image.url)) }
+                            }
+                        }
                         .help("查看原图")
                 }
             }
@@ -1343,6 +1355,12 @@ struct DynamicCommentList: View {
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         viewer = ImageViewerPayload(images: urls, index: index)
+                                    }
+                                    .contextMenu {
+                                        Button("存储图片…") {
+                                            Task { _ = await ImageSaver.save(urlString: url,
+                                                                             suggestedName: ImageSaver.fileName(for: url)) }
+                                        }
                                     }
                                     .help("查看原图")
                             }
@@ -1749,6 +1767,14 @@ struct ImageViewerSheet: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .padding(16)
+                    .contextMenu {
+                        Button("存储图片…") {
+                            guard images.indices.contains(index) else { return }
+                            let url = images[index]
+                            Task { _ = await ImageSaver.save(urlString: url,
+                                                             suggestedName: ImageSaver.fileName(for: url)) }
+                        }
+                    }
             } else {
                 ProgressView()
                     .controlSize(.small)

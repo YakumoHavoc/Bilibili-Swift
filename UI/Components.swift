@@ -68,13 +68,31 @@ enum ImageSaver {
         panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = suggestedName
-        guard panel.runModal() == .OK, let destination = panel.url else { return .cancelled }
-        guard let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let png = bitmap.representation(using: .png, properties: [:]) else {
-            return .failed
+
+        // 这里不能用 runModal()：本方法通常在 SwiftUI 右键菜单 / 手势回调里触发，
+        // 嵌套模态循环会在菜单关闭时破坏事件响应链，之后鼠标移动命中测试会崩溃。
+        // 改为等当前事件处理结束后再以 sheet 方式弹出保存面板。
+        let panelResult: NSApplication.ModalResponse = await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                    panel.beginSheetModal(for: window) { continuation.resume(returning: $0) }
+                } else {
+                    panel.begin { continuation.resume(returning: $0) }
+                }
+            }
         }
-        return (try? png.write(to: destination)) != nil ? .saved : .failed
+        guard panelResult == .OK, let destination = panel.url else { return .cancelled }
+
+        // 大图转码与写盘放到后台，避免保存瞬间卡住界面。
+        let saved = await Task.detached(priority: .userInitiated) { () -> Bool in
+            guard let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff),
+                  let png = bitmap.representation(using: .png, properties: [:]) else {
+                return false
+            }
+            return (try? png.write(to: destination)) != nil
+        }.value
+        return saved ? .saved : .failed
     }
 
     /// 根据图片地址生成默认文件名。

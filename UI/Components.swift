@@ -374,6 +374,7 @@ struct VideoCardView: View {
                 .aspectRatio(16.0 / 10.0, contentMode: .fit)
                 .overlay {
                     RemoteImage(url: ImageURL.thumb(video.cover))
+                        .coverPreview(video: video)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius))
                 .overlay(alignment: .topLeading) {
@@ -461,6 +462,7 @@ struct VideoRowView: View {
             RemoteImage(url: ImageURL.thumb(video.cover, width: 320, height: 200))
                 .frame(width: 168, height: 105)
                 .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius))
+                .coverPreview(video: video)
                 .overlay(alignment: .bottomTrailing) {
                     DurationBadge(seconds: video.duration)
                         .padding(5)
@@ -524,6 +526,7 @@ struct LiveCardView: View {
                 .aspectRatio(16.0 / 10.0, contentMode: .fit)
                 .overlay {
                     RemoteImage(url: ImageURL.thumb(room.cover, width: 480, height: 270))
+                        .coverPreview(live: room)
                 }
                 .overlay(alignment: .topTrailing) {
                     HStack(spacing: 3) {

@@ -83,11 +83,23 @@ struct HomeView: View {
         guard !isLoading, !isLoadingMore, canLoadMore else { return }
         isLoadingMore = true
         do {
-            let items = try await BiliAPI.recommend(freshIndex: freshIndex)
             let known = Set(videos.map(\.id))
-            videos += items.filter { !known.contains($0.id) }
-            freshIndex += 1
-            canLoadMore = !items.isEmpty
+            var incoming: [VideoCard] = []
+            // 服务端分页偶发返回重复内容：最多顺延 3 页直到拿到新视频，
+            // 避免列表没有增长时哨兵反复触发、连续发请求把主线程拖住。
+            for _ in 0..<3 where incoming.isEmpty {
+                let items = try await BiliAPI.recommend(freshIndex: freshIndex)
+                freshIndex += 1
+                guard !items.isEmpty else {
+                    canLoadMore = false
+                    break
+                }
+                incoming = items.filter { !known.contains($0.id) }
+            }
+            videos += incoming
+            if incoming.isEmpty {
+                canLoadMore = false
+            }
         } catch {
             canLoadMore = false
         }

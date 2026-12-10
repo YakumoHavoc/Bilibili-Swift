@@ -125,13 +125,12 @@ struct RemoteImage: View {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
-            } else if failed {
+            } else {
+                // 静态占位：封面加载中或失败时不使用转圈动画，
+                // 避免大量封面同时加载时几十个动画一起刷新拖慢主线程。
                 Image(systemName: "photo")
                     .font(.ui(18))
-                    .foregroundStyle(Palette.text3)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
+                    .foregroundStyle(Palette.text3.opacity(failed ? 1 : 0.4))
             }
         }
         .clipped()

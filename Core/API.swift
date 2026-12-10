@@ -7,19 +7,40 @@ enum BiliAPI {
 
     /// 首页推荐流
     static func recommend(freshIndex: Int, pageSize: Int = 12) async throws -> [VideoCard] {
+        // 参数与网页端首页保持一致，并且必须带 wbi 签名：
+        // 缺签名时服务端只会返回未登录的公共推荐，与网页端个性化内容差异很大。
         let data: FeedListData = try await BiliClient.shared.get(
             "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd",
             params: [
+                "web_location": "1430650",
+                "y_num": "5",
                 "fresh_type": "4",
-                "ps": String(pageSize),
+                "feed_version": "V8",
                 "fresh_idx": String(freshIndex),
                 "fresh_idx_inc": "1",
-                "brush": String(freshIndex),
-                "web_location": "1430650"
+                "homepage_ver": "1",
+                "ps": String(pageSize),
+                "last_y_num": "5",
+                "screen": "1920-1080"
             ],
-            referer: "https://www.bilibili.com/"
+            referer: "https://www.bilibili.com/",
+            signed: true
         )
-        return (data.items ?? []).map { VideoCard(dto: $0) }
+        let items = data.items ?? []
+        var seen = Set<String>()
+        return items.compactMap { item -> VideoCard? in
+            // 推荐流里混有直播、广告、专栏等非视频内容，直接映射会生成没有封面、
+            // 没有标题的空卡片（表现为空白格子 / 黑块），这里只保留普通视频。
+            guard item.goto == nil || item.goto == "av" else { return nil }
+            guard item.bvid?.isEmpty == false || item.aid != nil else { return nil }
+            guard item.title?.isEmpty == false else { return nil }
+            let card = VideoCard(dto: item)
+            // 没有封面的条目在深色主题下就是一块黑块，直接丢弃。
+            guard !card.cover.isEmpty else { return nil }
+            // 部分条目缺少 bvid 时会退化成相同的 id，ForEach 重复 id 会导致渲染异常。
+            guard seen.insert(card.id).inserted else { return nil }
+            return card
+        }
     }
 
     /// 热门列表

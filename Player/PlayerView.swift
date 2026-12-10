@@ -151,7 +151,8 @@ struct PlayerView: View {
             Color.black
 
             // 直播间起播需要拉流与解码，先用封面占位，避免这几秒纯黑屏。
-            if viewModel.isLive, !viewModel.liveFrameReady, !viewModel.cover.isEmpty {
+            if viewModel.isLive, !viewModel.isAudioOnly,
+               !viewModel.liveFrameReady, !viewModel.cover.isEmpty {
                 RemoteImage(url: viewModel.cover, contentMode: .fill)
                     .overlay(Color.black.opacity(0.5))
                     .blur(radius: 3)
@@ -159,7 +160,11 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
             }
 
-            VideoSurface(player: viewModel.player)
+            if viewModel.isLive, viewModel.isAudioOnly {
+                audioOnlyPlaceholder
+            } else {
+                VideoSurface(player: viewModel.player)
+            }
 
             // 直播结束/断流时保留最后一帧静态画面，而不是留下纯黑窗口。
             if viewModel.isLive, viewModel.liveEnded {
@@ -190,7 +195,8 @@ struct PlayerView: View {
                 .allowsHitTesting(false)
             }
 
-            if app.danmakuEnabled, !viewModel.danmakuItems.isEmpty {
+            if app.danmakuEnabled, !viewModel.danmakuItems.isEmpty,
+               !(viewModel.isLive && viewModel.isAudioOnly) {
                 DanmakuLayer(items: viewModel.danmakuItems,
                              clock: viewModel.clock,
                              opacity: app.danmakuOpacity,
@@ -202,7 +208,9 @@ struct PlayerView: View {
                 .opacity(min(1, Double(collapse) * 4))
                 .allowsHitTesting(false)
 
-            if viewModel.isLoading || (viewModel.isLive && !viewModel.liveFrameReady && !viewModel.liveEnded && viewModel.errorMessage == nil) {
+            if viewModel.isLoading
+                || (viewModel.isLive && !viewModel.isAudioOnly && !viewModel.liveFrameReady
+                    && !viewModel.liveEnded && viewModel.errorMessage == nil) {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.large).tint(.white)
                     Text(viewModel.isLive ? "正在加载直播画面…" : "加载视频中…")
@@ -292,6 +300,31 @@ struct PlayerView: View {
         }
     }
 
+    /// 直播「仅播放声音」时的占位画面：只保留封面与提示，不渲染视频。
+    private var audioOnlyPlaceholder: some View {
+        ZStack {
+            Color.black
+            if !viewModel.cover.isEmpty {
+                RemoteImage(url: viewModel.cover, contentMode: .fill)
+                    .overlay(Color.black.opacity(0.68))
+                    .blur(radius: 12)
+                    .clipped()
+            }
+            VStack(spacing: 10) {
+                Image(systemName: "waveform")
+                    .font(.ui(38, weight: .light))
+                    .foregroundStyle(.white.opacity(0.9))
+                Text("仅播放声音")
+                    .font(.ui(14, weight: .medium))
+                    .foregroundStyle(.white)
+                Text("画面已关闭，可在控制栏切回视频模式")
+                    .font(.ui(11))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
     private var controlOverlay: some View {
         VStack(spacing: 0) {
             LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
@@ -309,6 +342,20 @@ struct PlayerView: View {
                             .padding(.vertical, 3)
                             .background(Color.black.opacity(0.4))
                             .clipShape(Capsule())
+
+                            if viewModel.isAudioOnly {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "speaker.wave.2.fill")
+                                        .font(.ui(9, weight: .medium))
+                                    Text("仅声音")
+                                        .font(.ui(11, weight: .medium))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.black.opacity(0.4))
+                                .clipShape(Capsule())
+                            }
                         }
                         Text(viewModel.title)
                             .font(.ui(13, weight: .medium))
@@ -408,6 +455,48 @@ struct PlayerView: View {
             }
 
             if viewModel.isLive {
+                Button {
+                    viewModel.toggleAudioOnly()
+                } label: {
+                    Image(systemName: viewModel.isAudioOnly ? "speaker.wave.2.fill" : "speaker.wave.2")
+                        .font(.ui(14, weight: .medium))
+                        .foregroundStyle(viewModel.isAudioOnly ? Palette.pink : .white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+                .help(viewModel.isAudioOnly ? "恢复视频画面" : "仅播放声音")
+
+                // 仅声音模式下，直播间支持杜比时提供音质选择。
+                if viewModel.isAudioOnly, viewModel.liveDolbyQN != nil {
+                    Menu {
+                        Button {
+                            viewModel.selectLiveAudioQuality(dolby: false)
+                        } label: {
+                            if viewModel.isDolbyAudio {
+                                Label("标准音质", systemImage: "checkmark")
+                            } else {
+                                Text("标准音质")
+                            }
+                        }
+                        Button {
+                            viewModel.selectLiveAudioQuality(dolby: true)
+                        } label: {
+                            if viewModel.isDolbyAudio {
+                                Label("杜比全景声", systemImage: "checkmark")
+                            } else {
+                                Text("杜比全景声")
+                            }
+                        }
+                    } label: {
+                        Text(viewModel.isDolbyAudio ? "杜比" : "音质")
+                            .font(.ui(12, weight: .medium))
+                            .foregroundStyle(viewModel.isDolbyAudio ? Palette.pink : .white.opacity(0.9))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("直播音质")
+                }
+
                 let recording = recorder.isRecording(owner: viewModel.recordingOwner)
                 Button {
                     Task { await viewModel.toggleRecording() }

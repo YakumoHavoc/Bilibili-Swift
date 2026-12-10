@@ -96,7 +96,9 @@ enum BiliAPI {
                 "format": "0,1,2",
                 "codec": "0,1",
                 "qn": String(qn),
-                "platform": "web"
+                "platform": "web",
+                // 与网页端一致；不带该参数时部分直播间不会返回杜比音轨。
+                "dolby": "5"
             ],
             referer: "https://live.bilibili.com/\(roomID)"
         )
@@ -137,6 +139,28 @@ enum BiliAPI {
             }
         }
         return nil
+    }
+
+    /// 直播间支持的杜比全景声清晰度；不支持时为 nil。
+    static func liveDolbyQuality(from data: LivePlayInfoData) -> Int? {
+        guard let qn = data.playurl_info?.playurl?.dolby_qn, qn > 0 else { return nil }
+        return qn
+    }
+
+    /// 直播流实际下发的音频编码，例如 mp4a.40.2（AAC）、ec-3（杜比数字+）。
+    static func liveAudioCodecs(from data: LivePlayInfoData) -> [String] {
+        var result: [String] = []
+        for stream in data.playurl_info?.playurl?.stream ?? [] where stream.protocol_name == "http_hls" {
+            for format in stream.format ?? [] {
+                for codec in format.codec ?? [] {
+                    for audio in codec.audio_codecs ?? [] {
+                        guard let base = audio.base, !base.isEmpty else { continue }
+                        if !result.contains(base) { result.append(base) }
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private static func liveQualityTitle(_ qn: Int) -> String {

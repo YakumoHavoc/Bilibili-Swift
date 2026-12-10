@@ -163,6 +163,15 @@ final class PlayerViewModel: ObservableObject {
     @Published var isBuffering = false
     @Published var liveDanmakuStatus: LiveDanmakuStatus = .connecting
     @Published var liveFrameReady = false
+    /// 直播「仅播放声音」：关闭视频渲染与视频轨，只保留音频。
+    @Published var isAudioOnly = false
+    private var qualityBeforeAudioOnly: Int?
+    /// 直播间支持的杜比全景声清晰度；不支持时为 nil。
+    @Published var liveDolbyQN: Int?
+    /// 当前直播流是否真的在使用杜比音轨。
+    @Published var isDolbyAudio = false
+    /// 进入仅声音模式时使用的最低画质，切回标准音质时恢复。
+    private var audioOnlyStandardQuality: Int?
     /// 直播中的房间号；录制回放时为 nil。
     @Published var liveRoomID: Int?
     /// 正在播放本地录制的直播回放。
@@ -459,6 +468,11 @@ final class PlayerViewModel: ObservableObject {
         liveMessages = []
         liveFrameReady = false
         liveEnded = false
+        isAudioOnly = false
+        qualityBeforeAudioOnly = nil
+        liveDolbyQN = nil
+        isDolbyAudio = false
+        audioOnlyStandardQuality = nil
         liveEndFrame = nil
         referer = "https://live.bilibili.com/\(roomID)"
         connectLiveDanmaku(roomID: roomID)
@@ -468,6 +482,7 @@ final class PlayerViewModel: ObservableObject {
         do {
             let info = try await BiliAPI.livePlayInfo(roomID: roomID, qn: selectedQuality)
             updateLiveQualities(from: info)
+            liveDolbyQN = BiliAPI.liveDolbyQuality(from: info)
             // 同一房间有多个 CDN 节点，节点间速度差异很大；先探测再交给播放器，
             // 避免落到慢节点上长时间黑屏。
             let candidates = BiliAPI.liveStreamCandidates(from: info)
@@ -512,6 +527,11 @@ final class PlayerViewModel: ObservableObject {
         do {
             let info = try await BiliAPI.livePlayInfo(roomID: roomID, qn: quality)
             updateLiveQualities(from: info)
+            liveDolbyQN = BiliAPI.liveDolbyQuality(from: info)
+            // 以实际下发的音轨为准：部分 CDN 即使请求杜比也会回落到 AAC。
+            let audioCodecs = BiliAPI.liveAudioCodecs(from: info)
+            let hasDolbyCodec = audioCodecs.contains { $0.hasPrefix("ec-3") || $0.hasPrefix("ac-3") }
+            isDolbyAudio = hasDolbyCodec || (liveDolbyQN != nil && quality == liveDolbyQN)
             let candidates = BiliAPI.liveStreamCandidates(from: info)
             guard let url = await pickLiveStreamURL(candidates) else {
                 throw BiliError.decoding("该画质暂时不可用")
@@ -526,8 +546,62 @@ final class PlayerViewModel: ObservableObject {
             liveEnded = false
             liveEndFrame = nil
             isPlaying = true
+            if isAudioOnly { applyVideoTrack(enabled: false) }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// 切换直播「仅播放声音 / 完整画面」。
+    func toggleAudioOnly() {
+        guard isLive else { return }
+        isAudioOnly.toggle()
+        if isAudioOnly {
+            qualityBeforeAudioOnly = selectedQuality
+            isDolbyAudio = false
+            // 关闭视频轨，停止视频解码；画面本身也不再挂载。
+            applyVideoTrack(enabled: false)
+            // 顺手切到最低画质，进一步降低流量；记下来供切回标准音质时恢复。
+            let lowest = qualities.min(by: { $0.id < $1.id })?.id
+            audioOnlyStandardQuality = lowest
+            if let lowest, lowest != selectedQuality {
+                Task { await selectLiveQuality(lowest) }
+            }
+        } else {
+            applyVideoTrack(enabled: true)
+            audioOnlyStandardQuality = nil
+            if let restore = qualityBeforeAudioOnly, restore != selectedQuality {
+                Task { await selectLiveQuality(restore) }
+            } else if let restore = qualityBeforeAudioOnly {
+                isDolbyAudio = (restore == liveDolbyQN)
+            }
+            qualityBeforeAudioOnly = nil
+            // 恢复画面后重新等待首帧，避免短暂黑屏。
+            liveFrameReady = false
+        }
+    }
+
+    /// 仅声音模式下切换音质：标准（最低画质，更省流量）或杜比全景声。
+    /// 仅在直播间支持杜比时可用。
+    func selectLiveAudioQuality(dolby: Bool) {
+        guard isLive, let dolbyQN = liveDolbyQN else { return }
+        if dolby {
+            guard selectedQuality != dolbyQN else { return }
+            Task { await selectLiveQuality(dolbyQN) }
+        } else {
+            guard let target = audioOnlyStandardQuality ?? qualities.min(by: { $0.id < $1.id })?.id,
+                  target != selectedQuality else { return }
+            audioOnlyStandardQuality = target
+            Task { await selectLiveQuality(target) }
+        }
+    }
+
+    /// 开启 / 关闭当前播放项的视频轨。直播是音视频混合 HLS，无法只拉音频，
+    /// 这里至少停止视频解码与渲染，把资源占用降到最低。
+    private func applyVideoTrack(enabled: Bool) {
+        guard let item = player.currentItem else { return }
+        for track in item.tracks where track.assetTrack?.mediaType == .video {
+            track.isEnabled = enabled
         }
     }
 
@@ -573,6 +647,7 @@ final class PlayerViewModel: ObservableObject {
             let item = AVPlayerItem(asset: AVURLAsset(url: url, options: assetOptions()))
             item.preferredForwardBufferDuration = 2
             setCurrentItem(item)
+            if isAudioOnly { applyVideoTrack(enabled: false) }
             player.play()
         } catch {
             // 重连失败保持原状，等下一次缓冲超时再试。
@@ -1197,6 +1272,7 @@ final class PlayerViewModel: ObservableObject {
                     self.liveEnded = false
                     self.liveFrameReady = false
                     self.isPlaying = true
+                    if self.isAudioOnly { self.applyVideoTrack(enabled: false) }
                     self.player.play()
                     reconnected = true
                     break

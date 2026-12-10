@@ -418,6 +418,8 @@ struct LivePlayURL: Decodable {
     let stream: [LiveStream]?
     /// 接口给出的画质描述（杜比/4K/原画等），需与流实际支持的画质取交集。
     let g_qn_desc: [LiveQNDesc]?
+    /// 直播间支持杜比全景声时给出的清晰度（通常为 30000），不支持时为空。
+    let dolby_qn: Int?
 }
 
 struct LiveQNDesc: Decodable {
@@ -441,6 +443,12 @@ struct LiveCodec: Decodable {
     let url_info: [LiveURLInfo]?
     let accept_qn: [Int]?
     let current_qn: Int?
+    /// 该清晰度实际下发的音轨编码，例如 mp4a.40.2（AAC）、ec-3（杜比数字+）。
+    let audio_codecs: [LiveAudioCodec]?
+}
+
+struct LiveAudioCodec: Decodable {
+    let base: String?
 }
 
 struct LiveURLInfo: Decodable {

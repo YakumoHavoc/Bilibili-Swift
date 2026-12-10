@@ -65,7 +65,7 @@ struct LiveDanmakuMessage: Identifiable {
 }
 
 /// 独立的播放时钟：只有弹幕层与进度条观察它。
-/// 进度每 30ms 变化一次，放在 PlayerViewModel 上会让整个播放页（包括评论列表）反复重绘。
+/// 播放时每 1/60 秒变化一次，与屏幕刷新同步，弹幕移动才足够顺滑；放在 PlayerViewModel 上会让整个播放页反复重绘。
 @MainActor
 final class PlaybackClock: ObservableObject {
     @Published var time: Double = 0
@@ -236,7 +236,7 @@ final class PlayerViewModel: ObservableObject {
         player.volume = Float(savedVolume)
 
         timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.03, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 1.0 / 60.0, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             // 观察者固定在主队列回调，用 assumeIsolated 明确隔离域，避免并发告警。

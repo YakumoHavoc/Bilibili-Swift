@@ -25,9 +25,9 @@ struct DanmakuOverlay: View {
 
     var body: some View {
         Canvas { context, size in
-            // 阴影对所有弹幕完全一致：整体加一次，避免逐条复制上下文并创建滤镜。
+            // 阴影收小模糊半径并轻微下移：大半径模糊会让移动中的文字边缘发虚、看起来像拖影。
             var shadowed = context
-            shadowed.addFilter(.shadow(color: .black.opacity(0.85), radius: 1.2, x: 0, y: 0))
+            shadowed.addFilter(.shadow(color: .black.opacity(0.9), radius: 0.5, x: 0, y: 1))
 
             for glyph in Self.glyphs(items: items, time: time, size: size, fontSize: fontSize, opacity: opacity) {
                 draw(text: glyph.text, color: glyph.color, in: &shadowed, at: glyph.center)

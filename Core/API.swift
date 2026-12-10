@@ -153,10 +153,8 @@ enum BiliAPI {
         for stream in data.playurl_info?.playurl?.stream ?? [] where stream.protocol_name == "http_hls" {
             for format in stream.format ?? [] {
                 for codec in format.codec ?? [] {
-                    for audio in codec.audio_codecs ?? [] {
-                        guard let base = audio.base, !base.isEmpty else { continue }
-                        if !result.contains(base) { result.append(base) }
-                    }
+                    guard let base = codec.audio_codecs?.base, !base.isEmpty else { continue }
+                    if !result.contains(base) { result.append(base) }
                 }
             }
         }

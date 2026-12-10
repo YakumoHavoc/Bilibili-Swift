@@ -32,8 +32,13 @@ struct PlayerView: View {
     private static let collapseDistance: CGFloat = 360
 
     private var controlsVisible: Bool {
-        isHovering || !viewModel.isPlaying || viewModel.isLoading
+        // 仅声音模式改用播放区下方的常驻控制栏，画面内不再叠加控制层。
+        if viewModel.isLive, viewModel.isAudioOnly { return false }
+        return isHovering || !viewModel.isPlaying || viewModel.isLoading
     }
+
+    /// 仅声音模式下常驻控制栏的高度。
+    private static let audioBarHeight: CGFloat = 42
 
     /// 直播弹幕侧栏宽度（右侧显示时）。
     private static let chatPanelWidth: CGFloat = 320
@@ -59,27 +64,42 @@ struct PlayerView: View {
                 ? proxy.size.height
                 : min(videoWidth * 9.0 / 16.0, max(280, proxy.size.height * 0.66))
             // 向下滚动查看评论时，播放区域按滚动距离逐渐收起直至完全隐藏。
+            // 仅声音模式：控制栏常驻在播放区与弹幕区之间，不遮挡画面。
+            let audioBarVisible = viewModel.isLive && viewModel.isAudioOnly && !viewModel.isRecordingPlayback
             let collapse = fillsHeight || viewModel.showsLiveChat
                 ? 0
                 : min(1, max(0, detailScrollOffset / Self.collapseDistance))
             let playerHeight = baseHeight * (1 - collapse)
+                - (audioBarVisible && fillsHeight ? Self.audioBarHeight : 0)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if chatOnRight {
                         HStack(spacing: 0) {
-                            playerArea(collapse: collapse)
-                                .frame(width: videoWidth)
+                            VStack(spacing: 0) {
+                                playerArea(collapse: collapse)
+                                    .frame(width: videoWidth, height: playerHeight)
+                                if audioBarVisible {
+                                    audioOnlyControlBar
+                                        .frame(width: videoWidth, height: Self.audioBarHeight)
+                                }
+                            }
                             Rectangle()
                                 .fill(Palette.line)
                                 .frame(width: 1)
                             liveChatPanel
                                 .frame(width: Self.chatPanelWidth)
                         }
-                        .frame(width: columnWidth, height: playerHeight)
+                        .frame(width: columnWidth,
+                               height: playerHeight + (audioBarVisible ? Self.audioBarHeight : 0))
                     } else {
                         playerArea(collapse: collapse)
                             .frame(width: columnWidth, height: playerHeight)
                             .clipped()
+                        if audioBarVisible {
+                            audioOnlyControlBar
+                                .frame(width: columnWidth, height: Self.audioBarHeight)
+                                .clipped()
+                        }
                         if viewModel.showsLiveChat {
                             if viewModel.liveChatPlacement == .bottom {
                                 liveChatPanel
@@ -160,10 +180,12 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
             }
 
+            // 仅声音时保留播放图层（隐藏），避免移除图层导致鼠标悬停跟踪失效、控制栏无法唤出。
+            VideoSurface(player: viewModel.player)
+                .opacity(viewModel.isLive && viewModel.isAudioOnly ? 0 : 1)
+
             if viewModel.isLive, viewModel.isAudioOnly {
                 audioOnlyPlaceholder
-            } else {
-                VideoSurface(player: viewModel.player)
             }
 
             // 直播结束/断流时保留最后一帧静态画面，而不是留下纯黑窗口。
@@ -275,7 +297,16 @@ struct PlayerView: View {
             }
         }
         .contentShape(Rectangle())
-        .onHover { isHovering = $0 }
+        // 用连续悬停而不是 onHover：切换仅声音时画面内容变化会让 onHover 收不到重新进入事件，
+        // 导致控制栏一直隐藏、点不到。连续悬停只要鼠标在区域内移动就会重新显示。
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                isHovering = true
+            case .ended:
+                isHovering = false
+            }
+        }
         .onTapGesture(count: 2) {
             NSApp.keyWindow?.toggleFullScreen(nil)
         }
@@ -323,6 +354,21 @@ struct PlayerView: View {
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// 仅声音模式下常驻的控制栏：放在播放区与弹幕区之间，不占用画面，随时可操作。
+    private var audioOnlyControlBar: some View {
+        controls
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.opacity(0.9))
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            }
     }
 
     private var controlOverlay: some View {

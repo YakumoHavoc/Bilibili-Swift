@@ -443,12 +443,13 @@ struct LiveCodec: Decodable {
     let url_info: [LiveURLInfo]?
     let accept_qn: [Int]?
     let current_qn: Int?
-    /// 该清晰度实际下发的音轨编码，例如 mp4a.40.2（AAC）、ec-3（杜比数字+）。
-    let audio_codecs: [LiveAudioCodec]?
+    /// 该清晰度实际下发的音轨编码，接口返回的是单个对象，例如 {"base":"mp4a.40.2"}。
+    let audio_codecs: LiveAudioCodec?
 }
 
 struct LiveAudioCodec: Decodable {
     let base: String?
+    let ext: [String]?
 }
 
 struct LiveURLInfo: Decodable {

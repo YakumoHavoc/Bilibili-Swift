@@ -46,9 +46,23 @@ struct MainView: View {
 
     @ViewBuilder
     private var content: some View {
+        ZStack {
+            // 首页常驻在视图树里，切到其他模块时只隐藏不再重建，
+            // 返回首页时保留原有推荐列表与滚动位置，不会重新请求刷新。
+            HomeView()
+                .opacity(app.page == .home ? 1 : 0)
+                .allowsHitTesting(app.page == .home)
+            if app.page != .home {
+                pageContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
         switch app.page {
         case .home:
-            HomeView()
+            EmptyView()
         case .popular:
             PopularView()
         case .ranking:

@@ -13,12 +13,8 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: "推荐", subtitle: "为你精选的优质内容") {
-                    PlainIconButton(systemName: "arrow.clockwise", action: {
-                        Task { await reload() }
-                    }, help: "刷新推荐")
-                }
-                .padding(.bottom, 16)
+                PageHeader(title: "推荐", subtitle: "为你精选的优质内容")
+                    .padding(.bottom, 16)
 
                 if isLoading && videos.isEmpty {
                     LoadingStateView()
@@ -56,6 +52,15 @@ struct HomeView: View {
             .padding(Metrics.contentPadding)
         }
         .background(Palette.bg)
+        // 刷新按钮固定在右上角：列表滚动时始终可见。
+        .overlay(alignment: .topTrailing) {
+            PlainIconButton(systemName: "arrow.clockwise", action: {
+                Task { await reload() }
+            }, help: "刷新推荐")
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.trailing, Metrics.contentPadding)
+            .padding(.top, Metrics.contentPadding)
+        }
         .task {
             if videos.isEmpty { await reload() }
         }

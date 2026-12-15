@@ -29,6 +29,15 @@ struct PlayerView: View {
     @State private var imageViewer: ImageViewerPayload?
     /// 正在查看完整内容的醒目留言。
     @State private var superChatDetail: LiveSuperChat?
+    /// 醒目留言区域的高度，可拖动分隔条调整并记住上次设置。
+    @State private var superChatHeight: CGFloat = PlayerView.savedSuperChatHeight
+    private static let superChatHeightKey = "live.superChatHeight"
+
+    private static var savedSuperChatHeight: CGFloat {
+        let value = UserDefaults.standard.double(forKey: superChatHeightKey)
+        // 默认保持最小高度，需要时再拖动分隔条放大。
+        return value > 0 ? value : 48
+    }
     /// 播放区完全收起后，右下角悬浮小窗的中心与尺寸（可手动拖动、缩放）。
     @State private var miniPlayerCenter: CGPoint?
     @State private var miniPlayerSize = CGSize(width: 320, height: 180)
@@ -867,12 +876,9 @@ struct PlayerView: View {
                 .fill(Palette.line)
                 .frame(height: 1)
 
-            if !viewModel.liveSuperChats.isEmpty {
-                superChatSection
-                Rectangle()
-                    .fill(Palette.line)
-                    .frame(height: 1)
-            }
+            // 醒目留言区域常驻显示，即使本场还没有也能看到入口。
+            superChatSection
+            superChatResizeHandle
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -919,7 +925,7 @@ struct PlayerView: View {
 
     /// 醒目留言独立区域：常驻在弹幕列表上方，最新一条在最前，点击可查看完整内容。
     private var superChatSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "bolt.fill")
                     .font(.ui(10, weight: .semibold))
@@ -934,15 +940,48 @@ struct PlayerView: View {
             }
             ScrollView {
                 VStack(spacing: 6) {
-                    ForEach(viewModel.liveSuperChats.reversed()) { message in
-                        superChatRow(message)
+                    if viewModel.liveSuperChats.isEmpty {
+                        Text("本场暂无醒目留言，收到后会固定显示在这里")
+                            .font(.ui(11))
+                            .foregroundStyle(Palette.text3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        ForEach(viewModel.liveSuperChats.reversed()) { message in
+                            superChatRow(message)
+                        }
                     }
                 }
             }
-            .frame(maxHeight: 200)
+            // 高度可通过拖动下方分隔条调整（即使本场暂无留言也能调整）。
+            .frame(height: superChatHeight)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
+    }
+
+    /// 醒目留言与弹幕之间的分隔条：上下拖动调整醒目留言区域高度。
+    private var superChatResizeHandle: some View {
+        ZStack {
+            Rectangle()
+                .fill(Palette.line)
+                .frame(height: 1)
+            Capsule()
+                .fill(Palette.text3.opacity(0.4))
+                .frame(width: 26, height: 3)
+            // SwiftUI 手势在弹幕面板里收不到拖动事件，直接用 AppKit 处理鼠标。
+            VerticalResizeDivider(
+                onDrag: { delta in
+                    superChatHeight = min(max(superChatHeight + delta, 48), 420)
+                },
+                onEnd: {
+                    UserDefaults.standard.set(Double(superChatHeight),
+                                              forKey: Self.superChatHeightKey)
+                })
+        }
+        .frame(height: 9)
+        .frame(maxWidth: .infinity)
+        .help("拖动调整醒目留言区域高度")
     }
 
     private func superChatRow(_ message: LiveSuperChat) -> some View {
@@ -2272,6 +2311,55 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
             if let observer {
                 NotificationCenter.default.removeObserver(observer)
             }
+        }
+    }
+}
+
+/// 纯 AppKit 的上下拖动分隔条：SwiftUI 的 DragGesture 在弹幕面板里收不到事件，
+/// 这里直接处理鼠标拖动，并在悬停时显示上下调整光标。
+private struct VerticalResizeDivider: NSViewRepresentable {
+    var onDrag: (CGFloat) -> Void
+    var onEnd: () -> Void
+
+    func makeNSView(context: Context) -> DividerView {
+        let view = DividerView()
+        view.onDrag = onDrag
+        view.onEnd = onEnd
+        return view
+    }
+
+    func updateNSView(_ nsView: DividerView, context: Context) {
+        nsView.onDrag = onDrag
+        nsView.onEnd = onEnd
+    }
+
+    final class DividerView: NSView {
+        var onDrag: ((CGFloat) -> Void)?
+        var onEnd: (() -> Void)?
+        private var lastY: CGFloat?
+
+        override var isFlipped: Bool { true }
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .resizeUpDown)
+        }
+
+        // 用窗口坐标系计算位移：分隔条自身会随高度变化而移动，
+        // 若用视图内坐标，参考点跟着一起动会导致拖动跟不上鼠标。
+        override func mouseDown(with event: NSEvent) {
+            lastY = event.locationInWindow.y
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            let y = event.locationInWindow.y
+            // 窗口坐标原点在左下角：鼠标向下移动时 y 变小，取反得到向下为正的增量。
+            if let last = lastY { onDrag?(last - y) }
+            lastY = y
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            lastY = nil
+            onEnd?()
         }
     }
 }

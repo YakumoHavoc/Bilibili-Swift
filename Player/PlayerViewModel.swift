@@ -484,11 +484,14 @@ final class PlayerViewModel: ObservableObject {
         connectLiveDanmaku(roomID: roomID)
         // 拉取历史弹幕，先铺满弹幕列表，避免进入房间后空白等待。
         Task { [weak self] in await self?.loadLiveHistory(roomID: roomID) }
-        // 本场直播已经发过的醒目留言也一并补齐。
-        Task { [weak self] in await self?.loadSuperChatHistory(roomID: roomID) }
 
         do {
             let info = try await BiliAPI.livePlayInfo(roomID: roomID, qn: selectedQuality)
+            // 本场直播已经发过的醒目留言也一并补齐。
+            // 必须用接口返回的真实房间号：短号在 SC 历史接口里查不到数据。
+            Task { [weak self] in
+                await self?.loadSuperChatHistory(roomID: info.room_id ?? roomID)
+            }
             updateLiveQualities(from: info)
             liveDolbyQN = BiliAPI.liveDolbyQuality(from: info)
             // 同一房间有多个 CDN 节点，节点间速度差异很大；先探测再交给播放器，

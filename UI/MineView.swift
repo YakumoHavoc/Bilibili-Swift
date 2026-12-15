@@ -157,20 +157,7 @@ struct MineView: View {
         }
         do {
             let data = try await BiliAPI.history()
-            let mapped = (data.list ?? []).compactMap { item -> HistoryCard? in
-                guard let history = item.history, let bvid = history.bvid else { return nil }
-                return HistoryCard(id: bvid,
-                                   bvid: bvid,
-                                   cid: history.cid,
-                                   title: item.title ?? item.long_title ?? "",
-                                   cover: ImageURL.fix(item.cover),
-                                   upName: item.author_name ?? "",
-                                   upMid: item.author_mid,
-                                   progress: item.progress ?? 0,
-                                   duration: item.duration ?? 0,
-                                   viewAt: item.view_at ?? 0)
-            }
-            historyItems = mapped
+            historyItems = Self.mapHistory(data.list)
             historyCursor = data.cursor
         } catch {
             errorMessage = error.localizedDescription
@@ -178,24 +165,34 @@ struct MineView: View {
         isLoading = false
     }
 
+    /// 历史里混有直播记录（bvid 为空）与重复条目，直接丢给网格会出现空白卡片。
+    private static func mapHistory(_ list: [HistoryItem]?) -> [HistoryCard] {
+        var seen = Set<String>()
+        return (list ?? []).compactMap { item -> HistoryCard? in
+            guard let history = item.history,
+                  let bvid = history.bvid, !bvid.isEmpty else { return nil }
+            let title = item.title ?? item.long_title ?? ""
+            guard !title.isEmpty, seen.insert(bvid).inserted else { return nil }
+            return HistoryCard(id: bvid,
+                               bvid: bvid,
+                               cid: history.cid,
+                               title: title,
+                               cover: ImageURL.fix(item.cover),
+                               upName: item.author_name ?? "",
+                               upMid: item.author_mid,
+                               progress: item.progress ?? 0,
+                               duration: item.duration ?? 0,
+                               viewAt: item.view_at ?? 0)
+        }
+    }
+
     private func loadMoreHistory() async {
         guard !isLoadingMore, let cursor = historyCursor else { return }
         isLoadingMore = true
         do {
             let data = try await BiliAPI.history(max: cursor.max, viewAt: cursor.view_at)
-            let mapped = (data.list ?? []).compactMap { item -> HistoryCard? in
-                guard let history = item.history, let bvid = history.bvid else { return nil }
-                return HistoryCard(id: bvid,
-                                   bvid: bvid,
-                                   cid: history.cid,
-                                   title: item.title ?? item.long_title ?? "",
-                                   cover: ImageURL.fix(item.cover),
-                                   upName: item.author_name ?? "",
-                                   upMid: item.author_mid,
-                                   progress: item.progress ?? 0,
-                                   duration: item.duration ?? 0,
-                                   viewAt: item.view_at ?? 0)
-            }
+            let known = Set(historyItems.map(\.id))
+            let mapped = Self.mapHistory(data.list).filter { !known.contains($0.id) }
             historyItems += mapped
             historyCursor = data.cursor
             if mapped.isEmpty { historyCursor = nil }

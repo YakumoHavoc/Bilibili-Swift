@@ -27,17 +27,11 @@ struct PlayerView: View {
     @State private var danmakuDraft = ""
     /// 评论图片 / 表情的原图查看。
     @State private var imageViewer: ImageViewerPayload?
-    /// 正在查看完整内容的醒目留言。
-    @State private var superChatDetail: LiveSuperChat?
-    /// 醒目留言区域的高度，可拖动分隔条调整并记住上次设置。
-    @State private var superChatHeight: CGFloat = PlayerView.savedSuperChatHeight
-    private static let superChatHeightKey = "live.superChatHeight"
-
-    private static var savedSuperChatHeight: CGFloat {
-        let value = UserDefaults.standard.double(forKey: superChatHeightKey)
-        // 默认保持最小高度，需要时再拖动分隔条放大。
-        return value > 0 ? value : 48
-    }
+    /// 正在展开查看内容的醒目留言 id，nil 表示全部收起只显示头像。
+    @State private var expandedSuperChatID: Int?
+    /// 醒目留言的删除管理模式与已选中的 id。
+    @State private var superChatManaging = false
+    @State private var selectedSuperChatIDs: Set<Int> = []
     /// 播放区完全收起后，右下角悬浮小窗的中心与尺寸（可手动拖动、缩放）。
     @State private var miniPlayerCenter: CGPoint?
     @State private var miniPlayerSize = CGSize(width: 320, height: 180)
@@ -878,7 +872,9 @@ struct PlayerView: View {
 
             // 醒目留言区域常驻显示，即使本场还没有也能看到入口。
             superChatSection
-            superChatResizeHandle
+            Rectangle()
+                .fill(Palette.line)
+                .frame(height: 1)
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -918,14 +914,11 @@ struct PlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.bg)
-        .sheet(item: $superChatDetail) { message in
-            superChatSheet(message)
-        }
     }
 
-    /// 醒目留言独立区域：常驻在弹幕列表上方，最新一条在最前，点击可查看完整内容。
+    /// 醒目留言区域：默认只显示发送者头像，点击头像展开该条留言，节省空间。
     private var superChatSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "bolt.fill")
                     .font(.ui(10, weight: .semibold))
@@ -937,120 +930,147 @@ struct PlayerView: View {
                     .font(.ui(11))
                     .foregroundStyle(Palette.text3)
                 Spacer()
-            }
-            ScrollView {
-                VStack(spacing: 6) {
-                    if viewModel.liveSuperChats.isEmpty {
-                        Text("本场暂无醒目留言，收到后会固定显示在这里")
-                            .font(.ui(11))
-                            .foregroundStyle(Palette.text3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        ForEach(viewModel.liveSuperChats.reversed()) { message in
-                            superChatRow(message)
-                        }
-                    }
+                if !viewModel.liveSuperChats.isEmpty {
+                    superChatManageButtons
                 }
             }
-            // 高度可通过拖动下方分隔条调整（即使本场暂无留言也能调整）。
-            .frame(height: superChatHeight)
+
+            if viewModel.liveSuperChats.isEmpty {
+                Text("暂无醒目留言（服务端只返回仍在展示期内的留言）")
+                    .font(.ui(11))
+                    .foregroundStyle(Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(viewModel.liveSuperChats.reversed()) { message in
+                            superChatAvatar(message)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                    .padding(.trailing, 4)
+                }
+
+                if !superChatManaging,
+                   let message = viewModel.liveSuperChats.first(where: { $0.id == expandedSuperChatID }) {
+                    expandedSuperChatCard(message)
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
 
-    /// 醒目留言与弹幕之间的分隔条：上下拖动调整醒目留言区域高度。
-    private var superChatResizeHandle: some View {
-        ZStack {
-            Rectangle()
-                .fill(Palette.line)
-                .frame(height: 1)
-            Capsule()
-                .fill(Palette.text3.opacity(0.4))
-                .frame(width: 26, height: 3)
-            // SwiftUI 手势在弹幕面板里收不到拖动事件，直接用 AppKit 处理鼠标。
-            VerticalResizeDivider(
-                onDrag: { delta in
-                    superChatHeight = min(max(superChatHeight + delta, 48), 420)
-                },
-                onEnd: {
-                    UserDefaults.standard.set(Double(superChatHeight),
-                                              forKey: Self.superChatHeightKey)
-                })
+    /// 管理醒目留言：进入多选、全选/取消全选、删除选中项。
+    @ViewBuilder
+    private var superChatManageButtons: some View {
+        if superChatManaging {
+            Button(selectedSuperChatIDs.count == viewModel.liveSuperChats.count ? "取消全选" : "全选") {
+                if selectedSuperChatIDs.count == viewModel.liveSuperChats.count {
+                    selectedSuperChatIDs = []
+                } else {
+                    selectedSuperChatIDs = Set(viewModel.liveSuperChats.map(\.id))
+                }
+            }
+            .buttonStyle(.plain)
+            .font(.ui(11))
+            .foregroundStyle(Palette.text2)
+
+            Button("删除") {
+                viewModel.removeSuperChats(selectedSuperChatIDs)
+                selectedSuperChatIDs = []
+                expandedSuperChatID = nil
+                if viewModel.liveSuperChats.isEmpty { superChatManaging = false }
+            }
+            .buttonStyle(.plain)
+            .font(.ui(11, weight: .medium))
+            .foregroundStyle(selectedSuperChatIDs.isEmpty ? Palette.text3 : Palette.pink)
+            .disabled(selectedSuperChatIDs.isEmpty)
+
+            Button("完成") {
+                superChatManaging = false
+                selectedSuperChatIDs = []
+            }
+            .buttonStyle(.plain)
+            .font(.ui(11))
+            .foregroundStyle(Palette.text2)
+        } else {
+            Button("管理") {
+                superChatManaging = true
+                expandedSuperChatID = nil
+            }
+            .buttonStyle(.plain)
+            .font(.ui(11))
+            .foregroundStyle(Palette.text2)
         }
-        .frame(height: 9)
-        .frame(maxWidth: .infinity)
-        .help("拖动调整醒目留言区域高度")
     }
 
-    private func superChatRow(_ message: LiveSuperChat) -> some View {
-        Button {
-            superChatDetail = message
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(message.nickname)
-                        .font(.ui(11, weight: .semibold))
-                        .lineLimit(1)
-                    Spacer()
-                    Text("¥\(message.price)")
-                        .font(.ui(11, weight: .bold))
+    /// 只显示发送者头像；普通模式下点击展开内容，管理模式下点击切换选中。
+    private func superChatAvatar(_ message: LiveSuperChat) -> some View {
+        let expanded = expandedSuperChatID == message.id
+        let selected = selectedSuperChatIDs.contains(message.id)
+        return Button {
+            if superChatManaging {
+                if selected {
+                    selectedSuperChatIDs.remove(message.id)
+                } else {
+                    selectedSuperChatIDs.insert(message.id)
                 }
-                Text(message.text)
-                    .font(.ui(12))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+            } else {
+                expandedSuperChatID = expanded ? nil : message.id
             }
-            .foregroundStyle(superChatForeground(message))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(superChatColor(message.background, fallback: 0x3A6B9B))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+        } label: {
+            RemoteImage(url: ImageURL.fix(message.face), contentMode: .fill)
+                .frame(width: 30, height: 30)
+                .clipShape(Circle())
+                .overlay {
+                    Circle()
+                        .stroke(superChatManaging
+                                    ? (selected ? Palette.pink : Color.white.opacity(0.22))
+                                    : (expanded ? Palette.pink : Color.white.opacity(0.22)),
+                                lineWidth: (superChatManaging ? selected : expanded) ? 2 : 1)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if superChatManaging {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.ui(11))
+                            .foregroundStyle(selected ? Palette.pink : .white.opacity(0.75))
+                            .background(Circle().fill(Color.black.opacity(0.55)))
+                    }
+                }
+                .opacity(superChatManaging && !selected ? 0.5 : 1)
+                .scaleEffect(!superChatManaging && expanded ? 1.08 : 1)
         }
         .buttonStyle(.plain)
-        .help("点击查看完整醒目留言")
+        .help(superChatManaging
+              ? (selected ? "取消选择" : "选择该醒目留言")
+              : "\(message.nickname) ¥\(message.price)，点击查看内容")
     }
 
-    /// 醒目留言详情：展示完整正文，支持选中复制。
-    private func superChatSheet(_ message: LiveSuperChat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
+    /// 展开后的留言内容，文字颜色按背景亮度选择，保证可读。
+    private func expandedSuperChatCard(_ message: LiveSuperChat) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
                 Text(message.nickname)
-                    .font(.ui(14, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                Spacer()
+                    .font(.ui(11, weight: .semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
                 Text("¥\(message.price)")
-                    .font(.ui(14, weight: .bold))
-                    .foregroundStyle(Palette.pink)
+                    .font(.ui(11, weight: .bold))
             }
-            ScrollView {
-                Text(message.text)
-                    .font(.ui(14))
-                    .foregroundStyle(Palette.text1)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            HStack {
-                Spacer()
-                Button {
-                    superChatDetail = nil
-                } label: {
-                    Text("关闭")
-                        .font(.ui(12, weight: .medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 7)
-                        .background(Palette.pink)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+            Text(message.text)
+                .font(.ui(12))
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                .textSelection(.enabled)
         }
-        .padding(20)
-        .frame(width: 380, height: 280)
-        .background(Palette.bg)
+        .foregroundStyle(superChatTextColor(message))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(superChatColor(message.background, fallback: 0x2A60B2))
+        .clipShape(RoundedRectangle(cornerRadius: 7))
     }
 
     /// 接口给的配色是 #RRGGBB，解析失败时退回默认值。
@@ -1058,17 +1078,17 @@ struct PlayerView: View {
         Color(hex: superChatHex(raw) ?? fallback)
     }
 
-    /// SC 文字色：接口给了就用，否则按背景亮度自动选深色或白色（历史接口常常不给文字色）。
-    private func superChatForeground(_ message: LiveSuperChat) -> Color {
-        if let value = superChatHex(message.foreground) {
-            return Color(hex: value)
-        }
+    /// 文字色按背景亮度决定：浅色背景用深色字，深色背景用白色字。
+    ///
+    /// 接口返回的文字色多数是浅青色，直接画在浅色卡片上几乎看不清，
+    /// 因此这里不再采用，统一按背景亮度推导，保证对比度。
+    private func superChatTextColor(_ message: LiveSuperChat) -> Color {
         guard let bg = superChatHex(message.background) else { return .white }
         let r = Double((bg >> 16) & 0xFF)
         let g = Double((bg >> 8) & 0xFF)
         let b = Double(bg & 0xFF)
         let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-        return luminance > 0.7 ? Color(hex: 0x1F2329) : .white
+        return luminance > 0.6 ? Color(hex: 0x1F2329) : .white
     }
 
     private func superChatHex(_ raw: String) -> UInt32? {
@@ -2315,51 +2335,3 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
     }
 }
 
-/// 纯 AppKit 的上下拖动分隔条：SwiftUI 的 DragGesture 在弹幕面板里收不到事件，
-/// 这里直接处理鼠标拖动，并在悬停时显示上下调整光标。
-private struct VerticalResizeDivider: NSViewRepresentable {
-    var onDrag: (CGFloat) -> Void
-    var onEnd: () -> Void
-
-    func makeNSView(context: Context) -> DividerView {
-        let view = DividerView()
-        view.onDrag = onDrag
-        view.onEnd = onEnd
-        return view
-    }
-
-    func updateNSView(_ nsView: DividerView, context: Context) {
-        nsView.onDrag = onDrag
-        nsView.onEnd = onEnd
-    }
-
-    final class DividerView: NSView {
-        var onDrag: ((CGFloat) -> Void)?
-        var onEnd: (() -> Void)?
-        private var lastY: CGFloat?
-
-        override var isFlipped: Bool { true }
-
-        override func resetCursorRects() {
-            addCursorRect(bounds, cursor: .resizeUpDown)
-        }
-
-        // 用窗口坐标系计算位移：分隔条自身会随高度变化而移动，
-        // 若用视图内坐标，参考点跟着一起动会导致拖动跟不上鼠标。
-        override func mouseDown(with event: NSEvent) {
-            lastY = event.locationInWindow.y
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            let y = event.locationInWindow.y
-            // 窗口坐标原点在左下角：鼠标向下移动时 y 变小，取反得到向下为正的增量。
-            if let last = lastY { onDrag?(last - y) }
-            lastY = y
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            lastY = nil
-            onEnd?()
-        }
-    }
-}

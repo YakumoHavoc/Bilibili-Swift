@@ -19,7 +19,7 @@ enum LiveDanmakuStatus: Equatable {
 }
 
 /// 直播醒目留言（Super Chat）。
-struct LiveSuperChat: Identifiable, Equatable {
+struct LiveSuperChat: Identifiable, Equatable, Codable {
     let id: Int
     let nickname: String
     let face: String

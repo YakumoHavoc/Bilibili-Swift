@@ -186,7 +186,9 @@ enum BiliAPI {
         return Array(items.suffix(limit))
     }
 
-    /// 当前直播场次的历史醒目留言（Super Chat），进入房间时用来铺满 SC 区域。
+    /// 直播间仍在展示期内的醒目留言（Super Chat），进入房间时用来铺满 SC 区域。
+    ///
+    /// 服务端只返回尚未过期的留言，整场历史 SC 无法回溯。
     static func liveSuperChatHistory(roomID: Int) async throws -> [LiveSuperChat] {
         let data: LiveSuperChatHistoryData = try await BiliClient.shared.get(
             "https://api.live.bilibili.com/av/v1/SuperChat/getMessageList",

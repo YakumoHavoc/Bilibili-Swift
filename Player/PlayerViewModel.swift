@@ -176,6 +176,8 @@ final class PlayerViewModel: ObservableObject {
     private var audioOnlyStandardQuality: Int?
     /// 直播中的房间号；录制回放时为 nil。
     @Published var liveRoomID: Int?
+    /// 接口返回的真实房间号，用作醒目留言本地缓存的键（短号与真实号统一）。
+    private var liveCacheRoomID: Int?
     /// 正在播放本地录制的直播回放。
     @Published var isRecordingPlayback = false
     /// 直播弹幕列表的显示位置，记忆上次选择。
@@ -467,6 +469,7 @@ final class PlayerViewModel: ObservableObject {
         liveReconnectTask?.cancel()
         liveReconnectTask = nil
         liveRoomID = roomID
+        liveCacheRoomID = nil
         liveStart = Date()
         setCurrentTime(0)
         danmakuItems = []
@@ -487,8 +490,9 @@ final class PlayerViewModel: ObservableObject {
 
         do {
             let info = try await BiliAPI.livePlayInfo(roomID: roomID, qn: selectedQuality)
-            // 本场直播已经发过的醒目留言也一并补齐。
+            // 补齐仍在展示期内的醒目留言；更早的 SC 服务端不再返回，无法回溯。
             // 必须用接口返回的真实房间号：短号在 SC 历史接口里查不到数据。
+            liveCacheRoomID = info.room_id ?? roomID
             Task { [weak self] in
                 await self?.loadSuperChatHistory(roomID: info.room_id ?? roomID)
             }
@@ -1632,15 +1636,35 @@ final class PlayerViewModel: ObservableObject {
         if let roomID = liveRoomID {
             LiveRecorder.shared.recordSuperChat(owner: recordingOwner, roomID: roomID, message: message)
         }
+        // 同时写入本地缓存：服务端过期后仍能看到客户端收到过的留言。
+        if let cacheID = liveCacheRoomID ?? liveRoomID {
+            SuperChatStore.shared.merge(roomID: cacheID, [message])
+        }
     }
 
-    /// 拉取本场直播已有的醒目留言，与实时接收到的消息去重合并。
+    /// 删除选中的醒目留言，并同步清理本地缓存。
+    func removeSuperChats(_ ids: Set<Int>) {
+        guard !ids.isEmpty else { return }
+        liveSuperChats.removeAll { ids.contains($0.id) }
+        if let cacheID = liveCacheRoomID ?? liveRoomID {
+            SuperChatStore.shared.remove(roomID: cacheID, ids: ids)
+        }
+    }
+
+    /// 先用本地缓存铺满，再补上服务端仍在展示期内的留言。
     private func loadSuperChatHistory(roomID: Int) async {
+        mergeSuperChats(SuperChatStore.shared.messages(roomID: roomID))
         guard let history = try? await BiliAPI.liveSuperChatHistory(roomID: roomID),
               !history.isEmpty else { return }
+        mergeSuperChats(history)
+        SuperChatStore.shared.merge(roomID: roomID, history)
+    }
+
+    private func mergeSuperChats(_ messages: [LiveSuperChat]) {
+        guard !messages.isEmpty else { return }
         var known = Set(liveSuperChats.map(\.id))
         var merged = liveSuperChats
-        for item in history where known.insert(item.id).inserted {
+        for item in messages where known.insert(item.id).inserted {
             merged.append(item)
         }
         merged.sort { $0.ts < $1.ts }

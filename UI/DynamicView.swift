@@ -642,6 +642,9 @@ struct DynamicCardView: View {
                 if let live = content?.major?.live_rcmd?.playInfo {
                     liveCard(live)
                 }
+                if let blocked = content?.major?.blocked {
+                    blockedCard(blocked)
+                }
 
                 if let orig = item.orig {
                     forwardCard(orig)
@@ -847,6 +850,46 @@ struct DynamicCardView: View {
         .buttonStyle(.plain)
         .frame(maxWidth: 560, alignment: .leading)
         .help("进入直播间")
+    }
+
+    @ViewBuilder
+    private func blockedCard(_ blocked: DynamicBlocked) -> some View {
+        Button {
+            openWeb(blocked.button?.jump_url)
+        } label: {
+            HStack(spacing: 10) {
+                RemoteImage(url: ImageURL.thumb(blocked.icon?.img_day, width: 120, height: 120))
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(blocked.title ?? "充电专属动态")
+                        .font(.ui(13, weight: .medium))
+                        .foregroundStyle(Palette.text1)
+                    if let hint = blocked.hint_message, !hint.isEmpty {
+                        Text(hint)
+                            .font(.ui(11))
+                            .foregroundStyle(Palette.text3)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer()
+                if let title = blocked.button?.text, !title.isEmpty {
+                    Text(title)
+                        .font(.ui(11, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Palette.pink)
+                        .clipShape(Capsule())
+                }
+            }
+            .padding(8)
+            .background(Palette.bgThin)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 560, alignment: .leading)
+        .help("前往充电解锁")
     }
 
     @ViewBuilder
@@ -1750,6 +1793,9 @@ struct ImageViewerSheet: View {
     let images: [String]
     @State private var index: Int
     @State private var image: NSImage?
+    /// 滚轮缩放倍数与拖动偏移（仅在放大后可拖动）。
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGSize = .zero
     @Environment(\.dismiss) private var dismiss
 
     init(payload: ImageViewerPayload) {
@@ -1762,22 +1808,37 @@ struct ImageViewerSheet: View {
         ZStack {
             Color.black
 
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .padding(16)
-                    .contextMenu {
-                        Button("存储图片…") {
-                            guard images.indices.contains(index) else { return }
-                            let url = images[index]
-                            Task { _ = await ImageSaver.save(urlString: url,
-                                                             suggestedName: ImageSaver.fileName(for: url)) }
-                        }
+            GeometryReader { proxy in
+                ZStack {
+                    if let image {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .scaleEffect(zoom)
+                            .offset(pan)
+                            .padding(16)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
                     }
-            } else {
-                ProgressView()
-                    .controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    ImageViewerInteractionCatcher(
+                        onScroll: { delta, point in
+                            applyZoom(delta: delta, at: point, size: proxy.size)
+                        },
+                        onDrag: { translation in
+                            guard zoom > 1 else { return }
+                            pan.width += translation.width
+                            pan.height += translation.height
+                        },
+                        onReset: resetZoom,
+                        onPrevious: showPrevious,
+                        onNext: showNext,
+                        onClose: { dismiss() },
+                        onSave: saveCurrent)
+                }
             }
 
             VStack {
@@ -1831,8 +1892,50 @@ struct ImageViewerSheet: View {
         .background(Color.black)
         .task(id: index) {
             image = nil
+            resetZoom()
             guard images.indices.contains(index) else { return }
             image = await ImageLoader.shared.load(ImageURL.fix(images[index]))
+        }
+    }
+
+    private func resetZoom() {
+        zoom = 1
+        pan = .zero
+    }
+
+    private func showPrevious() {
+        guard index > 0 else { return }
+        index -= 1
+    }
+
+    private func showNext() {
+        guard index < images.count - 1 else { return }
+        index += 1
+    }
+
+    /// 以鼠标位置为中心缩放：保持指针下的画面内容不动。
+    private func applyZoom(delta: CGFloat, at point: CGPoint, size: CGSize) {
+        let old = zoom
+        let next = min(max(old * (1 + delta), 1), 8)
+        guard abs(next - old) > 0.0001 else { return }
+        guard next > 1.0001 else {
+            resetZoom()
+            return
+        }
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let cursor = CGSize(width: point.x - center.x, height: point.y - center.y)
+        let ratio = (next - old) / old
+        pan.width -= (cursor.width - pan.width) * ratio
+        pan.height -= (cursor.height - pan.height) * ratio
+        zoom = next
+    }
+
+    private func saveCurrent() {
+        guard images.indices.contains(index) else { return }
+        let url = images[index]
+        Task {
+            _ = await ImageSaver.save(urlString: url,
+                                      suggestedName: ImageSaver.fileName(for: url))
         }
     }
 
@@ -1843,6 +1946,112 @@ struct ImageViewerSheet: View {
             .frame(width: 34, height: 34)
             .background(Color.white.opacity(0.14))
             .clipShape(Circle())
+    }
+}
+
+/// 图片查看器的手势层：滚轮缩放、按住拖动、方向键切换、ESC 关闭，右键提供存储。
+private struct ImageViewerInteractionCatcher: NSViewRepresentable {
+    var onScroll: (CGFloat, CGPoint) -> Void
+    var onDrag: (CGSize) -> Void
+    var onReset: () -> Void
+    var onPrevious: () -> Void
+    var onNext: () -> Void
+    var onClose: () -> Void
+    var onSave: () -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        apply(to: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: CatcherView, context: Context) {
+        apply(to: nsView)
+    }
+
+    private func apply(to view: CatcherView) {
+        view.onScroll = onScroll
+        view.onDrag = onDrag
+        view.onReset = onReset
+        view.onPrevious = onPrevious
+        view.onNext = onNext
+        view.onClose = onClose
+        view.onSave = onSave
+    }
+
+    final class CatcherView: NSView {
+        var onScroll: ((CGFloat, CGPoint) -> Void)?
+        var onDrag: ((CGSize) -> Void)?
+        var onReset: (() -> Void)?
+        var onPrevious: (() -> Void)?
+        var onNext: (() -> Void)?
+        var onClose: (() -> Void)?
+        var onSave: (() -> Void)?
+
+        private var lastPoint: CGPoint?
+
+        /// 与 SwiftUI 一致使用左上角为原点。
+        override var isFlipped: Bool { true }
+        override var acceptsFirstResponder: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                window.makeFirstResponder(self)
+            }
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            // 触控板给的是精确增量，鼠标滚轮每格只有 ±1，需要不同系数。
+            let delta = event.hasPreciseScrollingDeltas
+                ? event.scrollingDeltaY * 0.01
+                : event.scrollingDeltaY * 0.08
+            onScroll?(delta, convert(event.locationInWindow, from: nil))
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.makeFirstResponder(self)
+            lastPoint = convert(event.locationInWindow, from: nil)
+            if event.clickCount == 2 { onReset?() }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let last = lastPoint else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            onDrag?(CGSize(width: point.x - last.x, height: point.y - last.y))
+            lastPoint = point
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            lastPoint = nil
+        }
+
+        override func keyDown(with event: NSEvent) {
+            switch event.keyCode {
+            case 123:
+                onPrevious?()
+            case 124:
+                onNext?()
+            case 53:
+                onClose?()
+            default:
+                super.keyDown(with: event)
+            }
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = NSMenu()
+            let item = NSMenuItem(title: "存储图片…", action: #selector(saveImage), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+            return menu
+        }
+
+        @objc private func saveImage() {
+            onSave?()
+        }
     }
 }
 

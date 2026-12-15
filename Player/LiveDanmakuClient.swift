@@ -18,10 +18,50 @@ enum LiveDanmakuStatus: Equatable {
     case closed
 }
 
-/// 直播弹幕 WebSocket 客户端：连接房间、心跳保活、解析 DANMU_MSG。
+/// 直播醒目留言（Super Chat）。
+struct LiveSuperChat: Identifiable, Equatable {
+    let id: Int
+    let nickname: String
+    let face: String
+    /// 金额（元）。
+    let price: Int
+    /// 卡片背景色与文字色，接口给的是 #RRGGBB；历史接口可能不给文字色。
+    let background: String
+    let foreground: String
+    let text: String
+    /// 服务端给出的展示时长（秒）。
+    let duration: Int
+    /// 发送时间戳（秒），用于历史与实时消息合并排序。
+    let ts: Int
+}
+
+/// 当前直播场次的历史醒目留言，字段与 WebSocket 的 SC 消息略有差异。
+struct LiveSuperChatHistoryData: Decodable {
+    let list: [LiveSuperChatDTO]?
+}
+
+struct LiveSuperChatDTO: Decodable {
+    let id: Int?
+    let price: Int?
+    let message: String?
+    let time: Int?
+    let ts: Int?
+    let start_time: Int?
+    let background_color: String?
+    let font_color: String?
+    let user_info: LiveSuperChatUser?
+}
+
+struct LiveSuperChatUser: Decodable {
+    let uname: String?
+    let face: String?
+}
+
+/// 直播弹幕 WebSocket 客户端：连接房间、心跳保活、解析 DANMU_MSG 与 SUPER_CHAT_MESSAGE。
 @MainActor
 final class LiveDanmakuClient {
     var onDanmaku: ((DanmakuItem, String) -> Void)?
+    var onSuperChat: ((LiveSuperChat) -> Void)?
     var onState: ((LiveDanmakuStatus) -> Void)?
 
     private let session: URLSession
@@ -322,7 +362,14 @@ final class LiveDanmakuClient {
 
     private func parse(_ body: Data) {
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let cmd = object["cmd"] as? String, cmd.hasPrefix("DANMU_MSG"),
+              let cmd = object["cmd"] as? String else { return }
+
+        // 醒目留言与普通弹幕是两种消息；带 _JPN 后缀的是同一内容的日文翻译，跳过避免重复。
+        if cmd == "SUPER_CHAT_MESSAGE" {
+            parseSuperChat(object)
+            return
+        }
+        guard cmd.hasPrefix("DANMU_MSG"),
               let info = object["info"] as? [Any], info.count > 1,
               let text = info[1] as? String, !text.isEmpty else { return }
 
@@ -340,6 +387,26 @@ final class LiveDanmakuClient {
         }
 
         onDanmaku?(DanmakuItem(time: 0, mode: mode, color: color, text: text, fontSize: 25), nickname)
+    }
+
+    /// 解析醒目留言：价格、正文、配色与用户信息都在 data 里。
+    private func parseSuperChat(_ object: [String: Any]) {
+        guard let data = object["data"] as? [String: Any] else { return }
+        let id = (data["id"] as? NSNumber)?.intValue ?? 0
+        guard id != 0 else { return }
+        let user = data["user_info"] as? [String: Any]
+        let message = (data["message"] as? String) ?? ""
+        onSuperChat?(LiveSuperChat(
+            id: id,
+            nickname: (user?["uname"] as? String) ?? "",
+            face: (user?["face"] as? String) ?? "",
+            price: (data["price"] as? NSNumber)?.intValue ?? 0,
+            background: (data["background_color"] as? String) ?? "#3A6B9B",
+            foreground: (data["message_font_color"] as? String) ?? "",
+            text: message,
+            duration: (data["time"] as? NSNumber)?.intValue ?? 60,
+            ts: (data["start_time"] as? NSNumber)?.intValue ?? Int(Date().timeIntervalSince1970)
+        ))
     }
 
     private func packetData(op: UInt32, body: Data) -> Data {

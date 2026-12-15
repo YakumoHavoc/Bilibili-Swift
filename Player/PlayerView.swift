@@ -27,6 +27,13 @@ struct PlayerView: View {
     @State private var danmakuDraft = ""
     /// 评论图片 / 表情的原图查看。
     @State private var imageViewer: ImageViewerPayload?
+    /// 正在查看完整内容的醒目留言。
+    @State private var superChatDetail: LiveSuperChat?
+    /// 播放区完全收起后，右下角悬浮小窗的中心与尺寸（可手动拖动、缩放）。
+    @State private var miniPlayerCenter: CGPoint?
+    @State private var miniPlayerSize = CGSize(width: 320, height: 180)
+    @State private var miniCenterAtDragStart: CGPoint?
+    @State private var miniSizeAtDragStart: CGSize?
 
     /// 滚过这段距离后播放区域完全收起。
     private static let collapseDistance: CGFloat = 360
@@ -119,22 +126,9 @@ struct PlayerView: View {
                         .frame(width: Self.relatedPaneWidth)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay {
                 if collapse >= 1 {
-                    Button {
-                        scrollToTopToken += 1
-                    } label: {
-                        Label("返回顶部", systemImage: "arrow.up")
-                            .font(.ui(12, weight: .medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Palette.pink)
-                            .clipShape(Capsule())
-                            .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(20)
+                    miniPlayer(in: proxy.size)
                 }
             }
         }
@@ -369,6 +363,120 @@ struct PlayerView: View {
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             }
+    }
+
+    // MARK: - 悬浮小窗（播放区完全收起时）
+
+    /// 向上滚动到播放区完全消失后，在右下角继续播放视频：可拖动移动、拖右下角缩放。
+    private func miniPlayer(in container: CGSize) -> some View {
+        let size = clampedMiniSize(miniPlayerSize, in: container)
+        let center = clampedMiniCenter(miniPlayerCenter ?? defaultMiniCenter(size: size, in: container),
+                                       size: size,
+                                       in: container)
+        return ZStack {
+            Color.black
+            VideoSurface(player: viewModel.player)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(alignment: .top) {
+            miniTitleBar
+        }
+        .overlay(alignment: .bottomTrailing) {
+            miniResizeHandle(size: size, container: container)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+        .contentShape(Rectangle())
+        .gesture(
+            // 用全局坐标系：小窗自身会跟随拖动移动，若用默认的局部坐标系，
+            // 位移参考点会跟着窗口一起移动，导致窗口持续抖动。
+            DragGesture(coordinateSpace: .global)
+                .onChanged { value in
+                    if miniCenterAtDragStart == nil { miniCenterAtDragStart = center }
+                    let start = miniCenterAtDragStart ?? center
+                    miniPlayerCenter = clampedMiniCenter(
+                        CGPoint(x: start.x + value.translation.width,
+                                y: start.y + value.translation.height),
+                        size: size,
+                        in: container)
+                }
+                .onEnded { _ in miniCenterAtDragStart = nil }
+        )
+        .position(center)
+    }
+
+    private var miniTitleBar: some View {
+        HStack(spacing: 6) {
+            Text(viewModel.title)
+                .font(.ui(11, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button {
+                scrollToTopToken += 1
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.ui(10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 20)
+                    .background(Color.white.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+            .help("恢复播放窗口")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            LinearGradient(colors: [Color.black.opacity(0.62), .clear],
+                           startPoint: .top, endPoint: .bottom)
+        )
+    }
+
+    /// 右下角缩放柄：拖动时保持 16:9。
+    private func miniResizeHandle(size: CGSize, container: CGSize) -> some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.ui(9, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.75))
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(coordinateSpace: .global)
+                    .onChanged { value in
+                        if miniSizeAtDragStart == nil { miniSizeAtDragStart = size }
+                        let start = miniSizeAtDragStart ?? size
+                        let maxWidth = max(220, min(container.width * 0.55, 640))
+                        let width = min(max(start.width + value.translation.width, 220), maxWidth)
+                        miniPlayerSize = CGSize(width: width, height: (width * 9 / 16).rounded())
+                    }
+                    .onEnded { _ in miniSizeAtDragStart = nil }
+            )
+            .padding(2)
+    }
+
+    private func clampedMiniSize(_ size: CGSize, in container: CGSize) -> CGSize {
+        let maxWidth = max(220, min(container.width * 0.55, 640))
+        let width = min(max(size.width, 220), maxWidth)
+        return CGSize(width: width, height: (width * 9 / 16).rounded())
+    }
+
+    private func defaultMiniCenter(size: CGSize, in container: CGSize) -> CGPoint {
+        CGPoint(x: container.width - size.width / 2 - 20,
+                y: container.height - size.height / 2 - 20)
+    }
+
+    private func clampedMiniCenter(_ center: CGPoint, size: CGSize, in container: CGSize) -> CGPoint {
+        let margin: CGFloat = 8
+        let minX = size.width / 2 + margin
+        let maxX = max(minX, container.width - size.width / 2 - margin)
+        let minY = size.height / 2 + margin
+        let maxY = max(minY, container.height - size.height / 2 - margin)
+        return CGPoint(x: min(max(center.x, minX), maxX),
+                       y: min(max(center.y, minY), maxY))
     }
 
     private var controlOverlay: some View {
@@ -759,6 +867,13 @@ struct PlayerView: View {
                 .fill(Palette.line)
                 .frame(height: 1)
 
+            if !viewModel.liveSuperChats.isEmpty {
+                superChatSection
+                Rectangle()
+                    .fill(Palette.line)
+                    .frame(height: 1)
+            }
+
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 7) {
@@ -797,6 +912,131 @@ struct PlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.bg)
+        .sheet(item: $superChatDetail) { message in
+            superChatSheet(message)
+        }
+    }
+
+    /// 醒目留言独立区域：常驻在弹幕列表上方，最新一条在最前，点击可查看完整内容。
+    private var superChatSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "bolt.fill")
+                    .font(.ui(10, weight: .semibold))
+                    .foregroundStyle(Palette.pink)
+                Text("醒目留言")
+                    .font(.ui(12, weight: .semibold))
+                    .foregroundStyle(Palette.text1)
+                Text("\(viewModel.liveSuperChats.count)")
+                    .font(.ui(11))
+                    .foregroundStyle(Palette.text3)
+                Spacer()
+            }
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(viewModel.liveSuperChats.reversed()) { message in
+                        superChatRow(message)
+                    }
+                }
+            }
+            .frame(maxHeight: 200)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func superChatRow(_ message: LiveSuperChat) -> some View {
+        Button {
+            superChatDetail = message
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(message.nickname)
+                        .font(.ui(11, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer()
+                    Text("¥\(message.price)")
+                        .font(.ui(11, weight: .bold))
+                }
+                Text(message.text)
+                    .font(.ui(12))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .foregroundStyle(superChatForeground(message))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(superChatColor(message.background, fallback: 0x3A6B9B))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help("点击查看完整醒目留言")
+    }
+
+    /// 醒目留言详情：展示完整正文，支持选中复制。
+    private func superChatSheet(_ message: LiveSuperChat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Text(message.nickname)
+                    .font(.ui(14, weight: .semibold))
+                    .foregroundStyle(Palette.text1)
+                Spacer()
+                Text("¥\(message.price)")
+                    .font(.ui(14, weight: .bold))
+                    .foregroundStyle(Palette.pink)
+            }
+            ScrollView {
+                Text(message.text)
+                    .font(.ui(14))
+                    .foregroundStyle(Palette.text1)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Spacer()
+                Button {
+                    superChatDetail = nil
+                } label: {
+                    Text("关闭")
+                        .font(.ui(12, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 7)
+                        .background(Palette.pink)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(20)
+        .frame(width: 380, height: 280)
+        .background(Palette.bg)
+    }
+
+    /// 接口给的配色是 #RRGGBB，解析失败时退回默认值。
+    private func superChatColor(_ raw: String, fallback: UInt32) -> Color {
+        Color(hex: superChatHex(raw) ?? fallback)
+    }
+
+    /// SC 文字色：接口给了就用，否则按背景亮度自动选深色或白色（历史接口常常不给文字色）。
+    private func superChatForeground(_ message: LiveSuperChat) -> Color {
+        if let value = superChatHex(message.foreground) {
+            return Color(hex: value)
+        }
+        guard let bg = superChatHex(message.background) else { return .white }
+        let r = Double((bg >> 16) & 0xFF)
+        let g = Double((bg >> 8) & 0xFF)
+        let b = Double(bg & 0xFF)
+        let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        return luminance > 0.7 ? Color(hex: 0x1F2329) : .white
+    }
+
+    private func superChatHex(_ raw: String) -> UInt32? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6 else { return nil }
+        return UInt32(text, radix: 16)
     }
 
     /// 直播弹幕输入区，右侧可切换佩戴的粉丝勋章。

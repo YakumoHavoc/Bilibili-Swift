@@ -87,11 +87,13 @@ struct VideoCard: Identifiable, Hashable {
     var danmaku: Int
     var pubdate: Int
     var badge: String?
+    /// 观看进度（秒），仅历史记录等场景使用，用于在封面上画进度条。
+    var watchProgress: Int
 
     init(id: String, bvid: String? = nil, aid: Int? = nil, cid: Int? = nil,
          title: String, cover: String, duration: Int = 0, upName: String = "",
          upFace: String = "", upMid: Int? = nil, views: Int = 0, danmaku: Int = 0,
-         pubdate: Int = 0, badge: String? = nil) {
+         pubdate: Int = 0, badge: String? = nil, watchProgress: Int = 0) {
         self.id = id
         self.bvid = bvid
         self.aid = aid
@@ -106,6 +108,7 @@ struct VideoCard: Identifiable, Hashable {
         self.danmaku = danmaku
         self.pubdate = pubdate
         self.badge = badge
+        self.watchProgress = watchProgress
     }
 
     init(dto: FeedVideoDTO) {

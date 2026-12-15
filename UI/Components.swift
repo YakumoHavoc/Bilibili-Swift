@@ -386,6 +386,21 @@ struct VideoCardView: View {
                     DurationBadge(seconds: video.duration)
                         .padding(6)
                 }
+                // 历史记录等场景：封面底部显示观看进度。
+                .overlay(alignment: .bottomLeading) {
+                    if video.watchProgress > 0, video.duration > 0 {
+                        GeometryReader { proxy in
+                            let ratio = min(1, Double(video.watchProgress) / Double(video.duration))
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(Color.black.opacity(0.35))
+                                Rectangle().fill(Palette.pink)
+                                    .frame(width: proxy.size.width * ratio)
+                            }
+                            .frame(height: 3)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
+                    }
+                }
                 .overlay {
                     RoundedRectangle(cornerRadius: Metrics.cardRadius)
                         .stroke(Palette.pink.opacity(hovering ? 0.6 : 0), lineWidth: 1)

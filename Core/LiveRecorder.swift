@@ -13,6 +13,18 @@ struct RecordedDanmaku: Codable, Equatable {
     var fontSize: Double? = nil
 }
 
+/// 录制时保存的一条醒目留言，t 为相对开始录制的秒数。
+struct RecordedSuperChat: Codable, Equatable {
+    let t: Double
+    let nickname: String
+    let face: String
+    let price: Int
+    let background: String
+    let foreground: String
+    let text: String
+    let duration: Int
+}
+
 /// 一条直播录制记录：每个录制是录制目录下的独立文件夹。
 struct LiveRecording: Identifiable, Equatable {
     let baseName: String
@@ -94,6 +106,7 @@ final class LiveRecorder: ObservableObject {
         var task: Task<Void, Never>?
         var fileHandle: FileHandle?
         var danmaku: [RecordedDanmaku] = []
+        var superChats: [RecordedSuperChat] = []
         var seenSegments: Set<String> = []
         var isFirstPoll = true
     }
@@ -183,6 +196,10 @@ final class LiveRecorder: ObservableObject {
         if let data = try? JSONEncoder().encode(current.danmaku) {
             try? data.write(to: current.folder.appendingPathComponent("danmaku.json"))
         }
+        if !current.superChats.isEmpty,
+           let data = try? JSONEncoder().encode(current.superChats) {
+            try? data.write(to: current.folder.appendingPathComponent("superchat.json"))
+        }
         Self.writeMeta(in: current.folder,
                        title: current.title,
                        roomID: current.roomID,
@@ -239,6 +256,42 @@ final class LiveRecorder: ObservableObject {
                                                color: color,
                                                mode: mode,
                                                fontSize: fontSize))
+        sessions[owner] = current
+    }
+
+    /// 录制直播时同步保存醒目留言，回放时按时间轴重新投放。
+    func recordSuperChat(owner: UUID, roomID: Int, message: LiveSuperChat) {
+        guard var current = sessions[owner], current.roomID == roomID,
+              !message.text.isEmpty else { return }
+        let t = Date().timeIntervalSince(current.startedAt)
+        current.superChats.append(RecordedSuperChat(t: t,
+                                                   nickname: message.nickname,
+                                                   face: message.face,
+                                                   price: message.price,
+                                                   background: message.background,
+                                                   foreground: message.foreground,
+                                                   text: message.text,
+                                                   duration: message.duration))
+        sessions[owner] = current
+    }
+
+    /// 录制开始时把本场直播已存在的历史醒目留言一并写入，时间点统一记为录制起点。
+    func seedSuperChats(owner: UUID, roomID: Int, messages: [LiveSuperChat]) {
+        guard var current = sessions[owner], current.roomID == roomID, !messages.isEmpty else { return }
+        var known = current.superChats
+        for message in messages where !message.text.isEmpty {
+            guard !known.contains(where: { $0.nickname == message.nickname
+                && $0.text == message.text && $0.t == 0 }) else { continue }
+            known.append(RecordedSuperChat(t: 0,
+                                           nickname: message.nickname,
+                                           face: message.face,
+                                           price: message.price,
+                                           background: message.background,
+                                           foreground: message.foreground,
+                                           text: message.text,
+                                           duration: message.duration))
+        }
+        current.superChats = known
         sessions[owner] = current
     }
 
@@ -331,6 +384,15 @@ final class LiveRecorder: ObservableObject {
             return legacy.danmaku
         }
         return []
+    }
+
+    /// 读取录制文件夹中保存的醒目留言时间轴。
+    @MainActor
+    static func superChats(for recording: LiveRecording) -> [RecordedSuperChat] {
+        guard !recording.legacy else { return [] }
+        guard let data = try? Data(contentsOf: recording.folderURL.appendingPathComponent("superchat.json")),
+              let list = try? JSONDecoder().decode([RecordedSuperChat].self, from: data) else { return [] }
+        return list.sorted { $0.t < $1.t }
     }
 
     func revealDirectory() {

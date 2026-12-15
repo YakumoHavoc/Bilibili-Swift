@@ -56,7 +56,7 @@ struct TopBarView: View {
                 .help(user.name)
                 .contextMenu {
                     Button("个人空间") { app.navigate(.space(user.mid)) }
-                    Button("我的收藏") { app.navigate(.mine(.favorite)) }
+                    Button("我的收藏") { app.navigate(.favorites) }
                     Button("历史记录") { app.navigate(.mine(.history)) }
                     Divider()
                     Button("退出登录") { app.logout() }

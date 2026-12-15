@@ -133,6 +133,8 @@ final class PlayerViewModel: ObservableObject {
     @Published var playbackRate: Double = 1
     @Published var danmakuItems: [DanmakuLaneItem] = []
     @Published var liveMessages: [LiveDanmakuMessage] = []
+    /// 直播醒目留言：独立于普通弹幕，长期保留在弹幕面板顶部。
+    @Published var liveSuperChats: [LiveSuperChat] = []
     @Published var comments: [Reply] = []
     @Published var repliesCount = 0
     /// 评论排序：2 按热度、0 按时间。
@@ -217,6 +219,9 @@ final class PlayerViewModel: ObservableObject {
     private var replayDanmaku: [RecordedDanmaku] = []
     private var replayCursor = 0
     private var replaySeq = 0
+    /// 回放时按播放进度投放的醒目留言，以及对应的游标。
+    private var replaySuperChats: [RecordedSuperChat] = []
+    private var replaySuperChatCursor = 0
     /// 每次开播自增；旧的开播流程（预滚回调）据此失效，避免切歌后误播。
     private var playGeneration = 0
     /// 定时上报观看进度到账号历史记录。
@@ -466,6 +471,7 @@ final class PlayerViewModel: ObservableObject {
         setCurrentTime(0)
         danmakuItems = []
         liveMessages = []
+        liveSuperChats = []
         liveFrameReady = false
         liveEnded = false
         isAudioOnly = false
@@ -478,6 +484,8 @@ final class PlayerViewModel: ObservableObject {
         connectLiveDanmaku(roomID: roomID)
         // 拉取历史弹幕，先铺满弹幕列表，避免进入房间后空白等待。
         Task { [weak self] in await self?.loadLiveHistory(roomID: roomID) }
+        // 本场直播已经发过的醒目留言也一并补齐。
+        Task { [weak self] in await self?.loadSuperChatHistory(roomID: roomID) }
 
         do {
             let info = try await BiliAPI.livePlayInfo(roomID: roomID, qn: selectedQuality)
@@ -667,6 +675,10 @@ final class PlayerViewModel: ObservableObject {
                                   title: title,
                                   playlistURL: url,
                                   qn: selectedQuality)
+        // 录制开始前本场已有的醒目留言也一并记入，时间点取录制开始。
+        LiveRecorder.shared.seedSuperChats(owner: recordingOwner,
+                                           roomID: roomID,
+                                           messages: liveSuperChats)
     }
 
     // MARK: - 录制回放
@@ -680,9 +692,12 @@ final class PlayerViewModel: ObservableObject {
         setCurrentTime(0)
         danmakuItems = []
         liveMessages = []
+        liveSuperChats = []
         replayDanmaku = []
         replayCursor = 0
         replaySeq = 0
+        replaySuperChats = LiveRecorder.superChats(for: recording)
+        replaySuperChatCursor = 0
         referer = "https://live.bilibili.com/\(recording.roomID)"
         liveDanmakuStatus = .connected
 
@@ -738,6 +753,30 @@ final class PlayerViewModel: ObservableObject {
         }
         if liveMessages.count > 200 {
             liveMessages.removeFirst(liveMessages.count - 200)
+        }
+
+        // 醒目留言与弹幕一样随进度投放；进度回退时清空并重新补发。
+        if replaySuperChatCursor > 0,
+           replaySuperChats[replaySuperChatCursor - 1].t > currentTime + 0.8 {
+            replaySuperChatCursor = 0
+            liveSuperChats = []
+        }
+        while replaySuperChatCursor < replaySuperChats.count,
+              replaySuperChats[replaySuperChatCursor].t <= currentTime {
+            let entry = replaySuperChats[replaySuperChatCursor]
+            liveSuperChats.append(LiveSuperChat(id: -(replaySuperChatCursor + 1),
+                                                nickname: entry.nickname,
+                                                face: entry.face,
+                                                price: entry.price,
+                                                background: entry.background,
+                                                foreground: entry.foreground,
+                                                text: entry.text,
+                                                duration: entry.duration,
+                                                ts: Int(entry.t * 1000)))
+            replaySuperChatCursor += 1
+        }
+        if liveSuperChats.count > 200 {
+            liveSuperChats.removeFirst(liveSuperChats.count - 200)
         }
     }
 
@@ -1526,6 +1565,9 @@ final class PlayerViewModel: ObservableObject {
         client.onDanmaku = { [weak self] item, nickname in
             self?.appendLiveDanmaku(item, nickname: nickname)
         }
+        client.onSuperChat = { [weak self] message in
+            self?.appendSuperChat(message)
+        }
         client.onState = { [weak self] state in
             self?.liveDanmakuStatus = state
         }
@@ -1573,6 +1615,36 @@ final class PlayerViewModel: ObservableObject {
         if liveMessages.count > 200 {
             liveMessages.removeFirst(liveMessages.count - 200)
         }
+    }
+
+    /// 醒目留言按 id 去重，只保留最近 200 条，长时间直播也不会无限累积。
+    private func appendSuperChat(_ message: LiveSuperChat) {
+        guard !liveSuperChats.contains(where: { $0.id == message.id }) else { return }
+        liveSuperChats.append(message)
+        liveSuperChats.sort { $0.ts < $1.ts }
+        if liveSuperChats.count > 200 {
+            liveSuperChats.removeFirst(liveSuperChats.count - 200)
+        }
+        // 正在录制时把醒目留言一并写入时间轴，回放时按进度重现。
+        if let roomID = liveRoomID {
+            LiveRecorder.shared.recordSuperChat(owner: recordingOwner, roomID: roomID, message: message)
+        }
+    }
+
+    /// 拉取本场直播已有的醒目留言，与实时接收到的消息去重合并。
+    private func loadSuperChatHistory(roomID: Int) async {
+        guard let history = try? await BiliAPI.liveSuperChatHistory(roomID: roomID),
+              !history.isEmpty else { return }
+        var known = Set(liveSuperChats.map(\.id))
+        var merged = liveSuperChats
+        for item in history where known.insert(item.id).inserted {
+            merged.append(item)
+        }
+        merged.sort { $0.ts < $1.ts }
+        if merged.count > 200 {
+            merged.removeFirst(merged.count - 200)
+        }
+        liveSuperChats = merged
     }
 
     /// 历史弹幕只有内容与昵称，没有颜色信息，统一按白色（浅色背景下会自动转深色）。

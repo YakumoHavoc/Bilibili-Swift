@@ -7,7 +7,6 @@ struct MineView: View {
     @State private var tab: MineTab
     @State private var historyItems: [HistoryCard] = []
     @State private var watchLater: [VideoCard] = []
-    @State private var favoriteReloadID = 0
     @State private var historyCursor: HistoryCursor?
     @State private var isLoading = false
     @State private var isLoadingMore = false
@@ -61,9 +60,7 @@ struct MineView: View {
 
     @ViewBuilder
     private var content: some View {
-        if tab == .favorite {
-            favoriteContent
-        } else if isLoading {
+        if isLoading {
             LoadingStateView()
         } else if let errorMessage {
             ErrorStateView(message: errorMessage) { Task { await refreshCurrentTab() } }
@@ -73,8 +70,6 @@ struct MineView: View {
                 historyContent
             case .watchLater:
                 watchLaterContent
-            case .favorite:
-                EmptyView()
             }
         }
     }
@@ -86,11 +81,10 @@ struct MineView: View {
         if historyItems.isEmpty {
             emptyText("暂无观看历史")
         } else {
-            LazyVStack(spacing: 4) {
-                ForEach(historyItems) { item in
-                    historyRow(item)
-                }
-            }
+            // 与首页一致的网格布局。
+            VideoGrid(videos: historyItems.map(historyCard),
+                      openUp: { mid in app.navigate(.space(mid)) },
+                      onOpen: { video in app.play(video: video) })
             if isLoadingMore {
                 ProgressView().controlSize(.small).padding(18)
             } else if historyCursor != nil {
@@ -99,70 +93,18 @@ struct MineView: View {
         }
     }
 
-    private func historyRow(_ item: HistoryCard) -> some View {
-        let card = VideoCard(id: item.bvid ?? "av\(item.id)",
-                             bvid: item.bvid,
-                             cid: item.cid,
-                             title: item.title,
-                             cover: item.cover,
-                             duration: item.duration,
-                             upName: item.upName,
-                             upMid: item.upMid,
-                             views: 0,
-                             pubdate: item.viewAt)
-        return HStack(spacing: 14) {
-            RemoteImage(url: ImageURL.thumb(item.cover, width: 320, height: 200))
-                .frame(width: 168, height: 105)
-                .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius))
-                .overlay(alignment: .bottom) {
-                    GeometryReader { proxy in
-                        let ratio = item.duration > 0 ? min(1, Double(item.progress) / Double(item.duration)) : 0
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(Color.black.opacity(0.3))
-                            Rectangle().fill(Palette.pink).frame(width: proxy.size.width * ratio)
-                        }
-                        .frame(height: 3)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                    }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    DurationBadge(seconds: item.duration).padding(5)
-                }
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(item.title)
-                    .font(.ui(14, weight: .medium))
-                    .foregroundStyle(Palette.text1)
-                    .lineLimit(2)
-                Text(item.upName)
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.text3)
-                Spacer(minLength: 0)
-                Text("\(Fmt.relativeDate(item.viewAt)) 看过 · \(Fmt.duration(item.progress))")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-            }
-            .padding(.vertical, 2)
-            Spacer()
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .frame(height: 121)
-        .contentShape(Rectangle())
-        .onTapGesture { app.play(video: card) }
-        .contextMenu {
-            Button("播放") { app.play(video: card) }
-            if let mid = item.upMid {
-                Button("UP 主空间") { app.navigate(.space(mid)) }
-            }
-        }
-    }
-
-    // MARK: - 收藏
-
-    @ViewBuilder
-    private var favoriteContent: some View {
-        FavoriteBrowser(reloadID: favoriteReloadID)
+    private func historyCard(_ item: HistoryCard) -> VideoCard {
+        VideoCard(id: item.bvid ?? "av\(item.id)",
+                  bvid: item.bvid,
+                  cid: item.cid,
+                  title: item.title,
+                  cover: item.cover,
+                  duration: item.duration,
+                  upName: item.upName,
+                  upMid: item.upMid,
+                  views: 0,
+                  pubdate: item.viewAt,
+                  watchProgress: item.progress)
     }
 
     // MARK: - 稍后再看
@@ -172,15 +114,9 @@ struct MineView: View {
         if watchLater.isEmpty {
             emptyText("暂无稍后再看的视频")
         } else {
-            LazyVStack(spacing: 4) {
-                ForEach(watchLater) { video in
-                    VideoRowView(video: video,
-                                 onOpen: { app.play(video: video) },
-                                 onOpenUp: {
-                                     if let mid = video.upMid { app.navigate(.space(mid)) }
-                                 })
-                }
-            }
+            VideoGrid(videos: watchLater,
+                      openUp: { mid in app.navigate(.space(mid)) },
+                      onOpen: { video in app.play(video: video) })
         }
     }
 
@@ -199,9 +135,6 @@ struct MineView: View {
         switch target {
         case .history:
             if historyItems.isEmpty { await loadHistory(reset: true) }
-        case .favorite:
-            // 收藏内容由 FavoriteBrowser 自行加载。
-            break
         case .watchLater:
             // 每次进入都重新拉取，保证刚添加的视频能出现在列表里。
             await loadWatchLater()
@@ -211,7 +144,6 @@ struct MineView: View {
     private func refreshCurrentTab() async {
         switch tab {
         case .history: await loadHistory(reset: true)
-        case .favorite: favoriteReloadID += 1
         case .watchLater: await loadWatchLater()
         }
     }

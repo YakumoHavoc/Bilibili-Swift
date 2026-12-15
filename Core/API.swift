@@ -186,6 +186,29 @@ enum BiliAPI {
         return Array(items.suffix(limit))
     }
 
+    /// 当前直播场次的历史醒目留言（Super Chat），进入房间时用来铺满 SC 区域。
+    static func liveSuperChatHistory(roomID: Int) async throws -> [LiveSuperChat] {
+        let data: LiveSuperChatHistoryData = try await BiliClient.shared.get(
+            "https://api.live.bilibili.com/av/v1/SuperChat/getMessageList",
+            params: ["room_id": String(roomID)],
+            referer: "https://live.bilibili.com/\(roomID)"
+        )
+        return (data.list ?? []).compactMap { dto in
+            guard let id = dto.id, id != 0, let text = dto.message, !text.isEmpty else { return nil }
+            return LiveSuperChat(
+                id: id,
+                nickname: dto.user_info?.uname ?? "",
+                face: dto.user_info?.face ?? "",
+                price: dto.price ?? 0,
+                background: dto.background_color ?? "#3A6B9B",
+                foreground: dto.font_color ?? "",
+                text: text,
+                duration: dto.time ?? 60,
+                ts: dto.ts ?? dto.start_time ?? 0
+            )
+        }
+    }
+
     /// 直播流候选地址（按优先级排序）。
     ///
     /// 同一房间会返回多个 CDN 节点，且不同节点速度差异可能达十几秒，

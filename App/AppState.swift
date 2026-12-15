@@ -21,7 +21,6 @@ enum Page: Hashable {
 
 enum MineTab: String, CaseIterable, Identifiable {
     case history
-    case favorite
     case watchLater
 
     var id: String { rawValue }
@@ -29,7 +28,6 @@ enum MineTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .history: return "历史记录"
-        case .favorite: return "我的收藏"
         case .watchLater: return "稍后再看"
         }
     }

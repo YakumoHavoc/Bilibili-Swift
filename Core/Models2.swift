@@ -379,6 +379,28 @@ struct DynamicMajor: Decodable {
     let pgc: DynamicPGC?
     let opus: DynamicOpus?
     let live_rcmd: DynamicLiveRcmd?
+    /// 充电专属等被折叠的动态，内容以提示卡片的形式给出。
+    let blocked: DynamicBlocked?
+}
+
+/// 充电专属动态的折叠提示：标题、解锁提示与充电按钮。
+struct DynamicBlocked: Decodable {
+    let blocked_type: Int?
+    let title: String?
+    let hint_message: String?
+    let button: DynamicBlockedButton?
+    let icon: DynamicBlockedImage?
+    let bg_img: DynamicBlockedImage?
+}
+
+struct DynamicBlockedButton: Decodable {
+    let text: String?
+    let jump_url: String?
+}
+
+struct DynamicBlockedImage: Decodable {
+    let img_day: String?
+    let img_dark: String?
 }
 
 /// 直播推荐动态：`content` 是一段 JSON 字符串，需要二次解析。

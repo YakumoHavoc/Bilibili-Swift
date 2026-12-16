@@ -553,6 +553,31 @@ enum BiliAPI {
         )
     }
 
+    /// 查询某个收藏夹里的全部内容 id，用于回显视频已收藏在哪些收藏夹。
+    /// 接口未返回可用数据时返回空集合，不影响收藏夹列表展示。
+    static func favoriteFolderMediaIDs(mediaID: Int) async throws -> Set<Int> {
+        let raw = try await BiliClient.shared.getRaw(
+            "https://api.bilibili.com/x/v3/fav/resource/ids",
+            params: ["media_id": String(mediaID), "platform": "web"],
+            referer: "https://www.bilibili.com/account/favlist"
+        )
+        guard let json = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              (json["code"] as? Int) == 0 else { return [] }
+        var ids = Set<Int>()
+        if let list = json["data"] as? [Int] {
+            ids.formUnion(list)
+        } else if let items = json["data"] as? [[String: Any]] {
+            for item in items {
+                if let id = item["id"] as? Int {
+                    ids.insert(id)
+                } else if let aid = item["aid"] as? Int {
+                    ids.insert(aid)
+                }
+            }
+        }
+        return ids
+    }
+
     static func favoriteList(mediaID: Int, page: Int = 1) async throws -> FavoriteListData {
         try await BiliClient.shared.get(
             "https://api.bilibili.com/x/v3/fav/resource/list",
@@ -709,6 +734,49 @@ enum BiliAPI {
         )
     }
 
+    // MARK: - 关注 / 分组
+
+    /// 与某个用户的关系：是否已关注、在哪个关注分组。
+    static func relationDetail(mid: Int) async throws -> RelationDetail {
+        try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/relation",
+            params: ["fid": String(mid)],
+            referer: "https://space.bilibili.com/\(mid)"
+        )
+    }
+
+    /// 关注 / 取关某个用户。
+    static func modifyRelation(mid: Int, follow: Bool) async throws -> Int {
+        try await BiliClient.shared.postForm(
+            "https://api.bilibili.com/x/relation/modify",
+            params: ["fid": String(mid), "act": follow ? "1" : "2", "re_src": "11"],
+            referer: "https://space.bilibili.com/\(mid)"
+        )
+    }
+
+    /// 关注分组列表（含特别关注与默认分组）。
+    static func followingTags() async throws -> [FollowingTag] {
+        try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/relation/tags",
+            referer: "https://space.bilibili.com/"
+        )
+    }
+
+    /// 批量把用户移动到指定分组：`beforeTagids` 为原分组、`afterTagids` 为目标分组，多个用逗号分隔。
+    /// `re_src` 是该接口的必填来源标识，缺少时服务端会返回 -400。
+    static func moveUsersToTags(fids: [Int], beforeTagids: [Int], afterTagids: [Int]) async throws -> Int {
+        try await BiliClient.shared.postForm(
+            "https://api.bilibili.com/x/relation/tags/moveUsers",
+            params: [
+                "fids": fids.map(String.init).joined(separator: ","),
+                "beforeTagids": beforeTagids.map(String.init).joined(separator: ","),
+                "afterTagids": afterTagids.map(String.init).joined(separator: ","),
+                "re_src": "11"
+            ],
+            referer: "https://space.bilibili.com/"
+        )
+    }
+
     /// 粉丝列表（需要登录，接口有风控，需 wbi 签名）。
     static func spaceFans(mid: Int, page: Int = 1, pageSize: Int = 30) async throws -> SpaceUserListData {
         try await BiliClient.shared.get(
@@ -725,15 +793,19 @@ enum BiliAPI {
     }
 
     /// 关注列表（需要登录，对方未公开时接口会报错）。
-    static func spaceFollowings(mid: Int, page: Int = 1, pageSize: Int = 30) async throws -> SpaceUserListData {
-        try await BiliClient.shared.get(
+    /// `tagID` 传入关注分组 id 时只返回该分组的成员（默认分组为 -10，特别关注为 0）。
+    static func spaceFollowings(mid: Int, page: Int = 1, pageSize: Int = 30,
+                                tagID: Int? = nil) async throws -> SpaceUserListData {
+        var params = [
+            "vmid": String(mid),
+            "pn": String(page),
+            "ps": String(pageSize),
+            "order": "attention"
+        ]
+        if let tagID { params["tagid"] = String(tagID) }
+        return try await BiliClient.shared.get(
             "https://api.bilibili.com/x/relation/followings",
-            params: [
-                "vmid": String(mid),
-                "pn": String(page),
-                "ps": String(pageSize),
-                "order": "attention"
-            ],
+            params: params,
             referer: "https://space.bilibili.com/\(mid)/fans/follow",
             signed: true
         )

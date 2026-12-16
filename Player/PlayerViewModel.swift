@@ -128,8 +128,10 @@ final class PlayerViewModel: ObservableObject {
     @Published var isLiked = false
     @Published var isFavorited = false
     @Published var coinsGiven = 0
-    /// 收藏时使用的收藏夹 id，首次操作时获取。
-    private var favoriteFolderID: Int?
+    /// 收藏夹列表，以及当前视频已收藏到的收藏夹（用于收藏弹窗回显勾选）。
+    @Published var favoriteFolders: [FavoriteFolder] = []
+    @Published var favoritedFolderIDs: Set<Int> = []
+    @Published var favoriteFoldersLoading = false
     @Published var playbackRate: Double = 1
     @Published var danmakuItems: [DanmakuLaneItem] = []
     @Published var liveMessages: [LiveDanmakuMessage] = []
@@ -376,7 +378,8 @@ final class PlayerViewModel: ObservableObject {
         isLiked = false
         isFavorited = false
         coinsGiven = 0
-        favoriteFolderID = nil
+        favoriteFolders = []
+        favoritedFolderIDs = []
         pubdate = detail.pubdate ?? 0
         pages = detail.pages ?? []
         currentPageIndex = 0
@@ -431,7 +434,8 @@ final class PlayerViewModel: ObservableObject {
         isLiked = false
         isFavorited = false
         coinsGiven = 0
-        favoriteFolderID = nil
+        favoriteFolders = []
+        favoritedFolderIDs = []
 
         startAuxiliaryLoading(cid: cid)
 
@@ -1555,17 +1559,51 @@ final class PlayerViewModel: ObservableObject {
         coinCount += 1
     }
 
-    func toggleFavorite(userMid: Int?) async {
-        guard let aid, let userMid else { return }
-        if favoriteFolderID == nil {
-            favoriteFolderID = (try? await BiliAPI.favoriteFolders(mid: userMid))?.list?.first?.id
+    /// 打开收藏弹窗时加载收藏夹列表，并回显当前视频已在哪些收藏夹中。
+    func loadFavoriteFolders(userMid: Int?) async {
+        guard let userMid else { return }
+        favoriteFoldersLoading = true
+        defer { favoriteFoldersLoading = false }
+        let folders = (try? await BiliAPI.favoriteFolders(mid: userMid))?.list ?? []
+        favoriteFolders = folders
+        guard let aid else {
+            favoritedFolderIDs = []
+            return
         }
-        guard let folderID = favoriteFolderID else { return }
-        let add = !isFavorited
+        // 逐个收藏夹查询内容 id：接口没有直接给出「该视频属于哪些收藏夹」，
+        // 只能按收藏夹反查。收藏夹数量有限，并发请求一次拉完。
+        var collected = Set<Int>()
+        await withTaskGroup(of: (Int, Set<Int>).self) { group in
+            for folder in folders {
+                group.addTask {
+                    let ids = (try? await BiliAPI.favoriteFolderMediaIDs(mediaID: folder.id)) ?? []
+                    return (folder.id, ids)
+                }
+            }
+            for await (folderID, ids) in group where ids.contains(aid) {
+                collected.insert(folderID)
+            }
+        }
+        favoritedFolderIDs = collected
+    }
+
+    /// 勾选 / 取消勾选某个收藏夹：勾选即收藏到该收藏夹，取消勾选即从该收藏夹移除。
+    func toggleFavoriteFolder(_ folderID: Int) async {
+        guard let aid else { return }
+        let add = !favoritedFolderIDs.contains(folderID)
         guard let code = try? await BiliAPI.favoriteVideo(aid: aid, folderID: folderID, add: add),
               code == 0 else { return }
-        isFavorited = add
-        favoriteCount = max(0, favoriteCount + (add ? 1 : -1))
+        if add {
+            favoritedFolderIDs.insert(folderID)
+        } else {
+            favoritedFolderIDs.remove(folderID)
+        }
+        let wasFavorited = isFavorited
+        isFavorited = !favoritedFolderIDs.isEmpty
+        // 收藏数按收藏该视频的人数统计，加入第二个收藏夹不会重复计数。
+        if wasFavorited != isFavorited {
+            favoriteCount = max(0, favoriteCount + (isFavorited ? 1 : -1))
+        }
     }
 
     // MARK: - 弹幕与评论

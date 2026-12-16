@@ -579,6 +579,35 @@ struct RelationStatData: Decodable {
     let follower: Int?
 }
 
+/// 与某个用户的关系详情：关注状态与所在分组。
+struct RelationDetail: Decodable {
+    let mid: Int?
+    /// 0 未关注、2 已关注、6 互相关注、128 已拉黑。
+    let attribute: Int?
+    /// 所在的关注分组 tagid（默认分组为 -10）。
+    let tag: [Int]?
+
+    var isFollowing: Bool { attribute == 2 || attribute == 6 }
+    /// 所在分组，接口未给出时按默认分组处理。
+    var tagIDs: [Int] { tag?.isEmpty == false ? (tag ?? []) : [-10] }
+}
+
+/// 关注分组（tagid 0 为特别关注，-10 为默认分组）。
+struct FollowingTag: Decodable, Identifiable, Hashable {
+    let tagid: Int?
+    let name: String?
+    let count: Int?
+
+    var id: Int { tagid ?? 0 }
+    /// 特别关注由接口单独维护，不参与普通分组分配。
+    var isSpecial: Bool { id == 0 }
+    var isDefault: Bool { id == -10 }
+    var displayName: String {
+        if let name, !name.isEmpty { return name }
+        return isDefault ? "默认分组" : "未命名分组"
+    }
+}
+
 /// 粉丝 / 关注列表的通用返回（粉丝接口用 count，关注接口用 total）。
 struct SpaceUserListData: Decodable {
     let list: [SpaceUserDTO]?

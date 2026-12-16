@@ -37,6 +37,8 @@ struct PlayerView: View {
     @State private var miniPlayerSize = CGSize(width: 320, height: 180)
     @State private var miniCenterAtDragStart: CGPoint?
     @State private var miniSizeAtDragStart: CGSize?
+    /// 收藏夹选择弹窗是否展开。
+    @State private var showFavoritePicker = false
 
     /// 滚过这段距离后播放区域完全收起。
     private static let collapseDistance: CGFloat = 360
@@ -1666,7 +1668,11 @@ struct PlayerView: View {
                          count: viewModel.favoriteCount,
                          active: viewModel.isFavorited) {
                 guard requireLogin() else { return }
-                Task { await viewModel.toggleFavorite(userMid: app.user?.mid) }
+                showFavoritePicker = true
+            }
+            .popover(isPresented: $showFavoritePicker, arrowEdge: .top) {
+                FavoriteFolderPicker(viewModel: viewModel, isPresented: $showFavoritePicker)
+                    .environmentObject(app)
             }
             ShareLink(item: viewModel.shareText) {
                 HStack(spacing: 4) {
@@ -1719,7 +1725,11 @@ struct PlayerView: View {
                 compactActionButton(icon: viewModel.isFavorited ? "star.fill" : "star",
                                     active: viewModel.isFavorited) {
                     guard requireLogin() else { return }
-                    Task { await viewModel.toggleFavorite(userMid: app.user?.mid) }
+                    showFavoritePicker = true
+                }
+                .popover(isPresented: $showFavoritePicker, arrowEdge: .top) {
+                    FavoriteFolderPicker(viewModel: viewModel, isPresented: $showFavoritePicker)
+                        .environmentObject(app)
                 }
                 ShareLink(item: viewModel.shareText) {
                     compactIcon("arrowshape.turn.up.right", active: false)
@@ -2361,6 +2371,100 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(observer)
             }
         }
+    }
+}
+
+/// 收藏夹选择弹窗：勾选即收藏到对应收藏夹，取消勾选即从该收藏夹移除。
+private struct FavoriteFolderPicker: View {
+    @EnvironmentObject private var app: AppState
+    @ObservedObject var viewModel: PlayerViewModel
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text("收藏到")
+                    .font(.ui(13, weight: .semibold))
+                    .foregroundStyle(Palette.text1)
+                if viewModel.favoriteFoldersLoading {
+                    ProgressView().controlSize(.mini)
+                }
+                Spacer(minLength: 4)
+                if !viewModel.favoritedFolderIDs.isEmpty {
+                    Text("已选 \(viewModel.favoritedFolderIDs.count) 个")
+                        .font(.ui(11))
+                        .foregroundStyle(Palette.text3)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider().overlay(Palette.line)
+
+            if viewModel.favoriteFolders.isEmpty {
+                Text(viewModel.favoriteFoldersLoading ? "正在加载收藏夹…" : "还没有创建收藏夹，请先在网页端创建")
+                    .font(.ui(12))
+                    .foregroundStyle(Palette.text3)
+                    .padding(14)
+            } else {
+                // SwiftUI 弹窗按内容的理想尺寸展示，ScrollView 单独用 maxHeight 会被压扁，
+                // 这里按行数算出固定高度（超过 8 行才滚动）。
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(viewModel.favoriteFolders) { folder in
+                            row(folder)
+                        }
+                    }
+                }
+                .frame(height: listHeight)
+            }
+
+            Divider().overlay(Palette.line)
+
+            HStack {
+                Spacer()
+                Button("完成") { isPresented = false }
+                    .buttonStyle(.plain)
+                    .font(.ui(12, weight: .medium))
+                    .foregroundStyle(Palette.pink)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+        }
+        .frame(width: 300)
+        .task { await viewModel.loadFavoriteFolders(userMid: app.user?.mid) }
+    }
+
+    /// 列表高度按收藏夹数量计算，最多显示 8 行。
+    private var listHeight: CGFloat {
+        let rows = min(max(viewModel.favoriteFolders.count, 1), 8)
+        return CGFloat(rows) * 34
+    }
+
+    private func row(_ folder: FavoriteFolder) -> some View {
+        let checked = viewModel.favoritedFolderIDs.contains(folder.id)
+        return Button {
+            Task { await viewModel.toggleFavoriteFolder(folder.id) }
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .font(.ui(13))
+                    .foregroundStyle(checked ? Palette.pink : Palette.text3)
+                Text(folder.displayName)
+                    .font(.ui(12))
+                    .foregroundStyle(Palette.text1)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("\(folder.media_count ?? 0)")
+                    .font(.ui(11))
+                    .foregroundStyle(Palette.text3)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(checked ? "点击从该收藏夹移除" : "点击收藏到该收藏夹")
     }
 }
 

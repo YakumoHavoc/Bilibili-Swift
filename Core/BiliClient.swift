@@ -172,7 +172,7 @@ final class BiliClient {
         return request
     }
 
-    func get<T: Decodable>(_ urlString: String,
+    func get<T: Decodable & Sendable>(_ urlString: String,
                            params: [String: String] = [:],
                            referer: String = BiliClient.webReferer,
                            signed: Bool = false,
@@ -210,8 +210,8 @@ final class BiliClient {
     }
 
     /// 非隔离的解析入口：从主线程调用时会切到后台线程执行。
-    private nonisolated func decodeResponse<T: Decodable>(_ data: Data,
-                                                         as type: T.Type) async throws -> BiliResponse<T> {
+    private nonisolated func decodeResponse<T: Decodable & Sendable>(_ data: Data,
+                                                                     as type: T.Type) async throws -> BiliResponse<T> {
         try JSONDecoder().decode(BiliResponse<T>.self, from: data)
     }
 

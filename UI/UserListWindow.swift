@@ -11,18 +11,21 @@ final class UserListWindowController: NSObject, NSWindowDelegate {
 
     private weak var window: NSWindow?
     private var currentMid: Int?
+    private var kindStore: UserListKindStore?
 
     func open(mid: Int, upName: String, kind: SpaceUserListKind, app: AppState) {
-        // 同一个人的列表只保留一个窗口，重复点击时直接复用（页签保留在窗口里切换）。
+        // 同一个人的列表只保留一个窗口，重复点击时复用并切到点击的页签。
         if let window, currentMid == mid {
+            kindStore?.kind = kind
             window.makeKeyAndOrderFront(nil)
             return
         }
         window?.close()
 
+        let store = UserListKindStore(kind)
         let root = UserListWindowContent(mid: mid,
                                          upName: upName,
-                                         initialKind: kind,
+                                         store: store,
                                          onClose: { [weak self] in self?.window?.close() })
             .environmentObject(app)
         let hosting = NSHostingView(rootView: root)
@@ -42,6 +45,7 @@ final class UserListWindowController: NSObject, NSWindowDelegate {
 
         window = newWindow
         currentMid = mid
+        kindStore = store
         newWindow.makeKeyAndOrderFront(nil)
     }
 
@@ -49,8 +53,18 @@ final class UserListWindowController: NSObject, NSWindowDelegate {
         guard let closing = notification.object as? NSWindow, closing === window else { return }
         window = nil
         currentMid = nil
+        kindStore = nil
         // 关闭后释放 SwiftUI 内容树，避免列表与头像常驻内存。
         closing.contentView = nil
+    }
+}
+
+/// 页签状态放在 ObservableObject 中，复用窗口时可直接切换页签。
+private final class UserListKindStore: ObservableObject {
+    @Published var kind: SpaceUserListKind
+
+    init(_ kind: SpaceUserListKind) {
+        self.kind = kind
     }
 }
 
@@ -58,24 +72,13 @@ final class UserListWindowController: NSObject, NSWindowDelegate {
 private struct UserListWindowContent: View {
     let mid: Int
     let upName: String
-    let initialKind: SpaceUserListKind
+    @ObservedObject var store: UserListKindStore
     let onClose: () -> Void
-
-    @State private var kind: SpaceUserListKind
-
-    init(mid: Int, upName: String, initialKind: SpaceUserListKind,
-         onClose: @escaping () -> Void) {
-        self.mid = mid
-        self.upName = upName
-        self.initialKind = initialKind
-        self.onClose = onClose
-        _kind = State(initialValue: initialKind)
-    }
 
     var body: some View {
         SpaceUserListSheet(mid: mid,
                            upName: upName,
-                           kind: $kind,
+                           kind: $store.kind,
                            onClose: onClose)
             .frame(minWidth: 760, minHeight: 480)
     }

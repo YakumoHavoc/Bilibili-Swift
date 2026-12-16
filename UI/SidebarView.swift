@@ -40,7 +40,6 @@ struct SidebarView: View {
 
             VStack(spacing: 2) {
                 itemButton(SidebarItem(id: "settings", title: "设置", icon: "gearshape.fill", page: .settings))
-                profileButton
             }
             .padding(.bottom, 14)
         }
@@ -72,30 +71,6 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .help(item.title)
-    }
-
-    @ViewBuilder
-    private var profileButton: some View {
-        Button {
-            if app.user == nil {
-                app.showLogin = true
-            } else {
-                app.navigate(.space(app.user?.mid ?? 0))
-            }
-        } label: {
-            Group {
-                if let user = app.user, !user.face.isEmpty {
-                    AvatarView(url: ImageURL.thumb(user.face, width: 80, height: 80), size: 28)
-                } else {
-                    Image(systemName: "person.crop.circle")
-                        .font(.ui(20))
-                        .foregroundStyle(Palette.text2)
-                }
-            }
-            .frame(width: 56, height: 44)
-        }
-        .buttonStyle(.plain)
-        .help(app.user == nil ? "扫码登录" : "个人空间")
     }
 
     private func isSelected(_ page: Page) -> Bool {

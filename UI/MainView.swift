@@ -102,7 +102,10 @@ struct MainView: View {
         case .search(let keyword):
             SearchView(keyword: keyword)
         case .space(let mid):
+            // 用 id 绑定 mid：从一个 UP 的空间跳到另一个 UP 的空间时，
+            // 强制重建 SpaceView，避免复用旧的 @StateObject（否则会继续显示上一个空间）。
             SpaceView(mid: mid)
+                .id(mid)
         }
     }
 }

@@ -91,10 +91,10 @@ final class DashResourceLoader {
             server.stop()
             return false
         }
-        lock.lock()
-        self.server = server
-        playlistURL = URL(string: "http://127.0.0.1:\(port)/master.m3u8")
-        lock.unlock()
+        lock.withLock {
+            self.server = server
+            playlistURL = URL(string: "http://127.0.0.1:\(port)/master.m3u8")
+        }
         return true
     }
 

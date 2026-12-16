@@ -161,7 +161,12 @@ private struct DanmakuRightClickHandler: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
-                return MainActor.assumeIsolated { self.handle(event) }
+                // assumeIsolated 的返回值需为 Sendable，这里只在主线程内处理并返回布尔结果。
+                var consumed = false
+                MainActor.assumeIsolated {
+                    consumed = self.handle(event) == nil
+                }
+                return consumed ? nil : event
             }
         }
 

@@ -8,6 +8,8 @@ struct TopBarView: View {
     /// 联想词请求与面板收起都做了延迟，避免连续输入或点击面板时状态抖动。
     @State private var suggestTask: Task<Void, Never>?
     @State private var hidePanelTask: Task<Void, Never>?
+    /// 搜索框外部点击监视器，随顶栏生命周期持有。
+    @State private var clickMonitor: SearchClickMonitor?
 
     private var showsBack: Bool {
         switch app.page {
@@ -91,6 +93,10 @@ struct TopBarView: View {
             clearInitialFocus()
             setupClickMonitor()
         }
+        .onDisappear {
+            clickMonitor?.stop()
+            clickMonitor = nil
+        }
         .onChange(of: app.page) { _, _ in
             syncQuery()
             searchPanel.visible = false
@@ -114,6 +120,7 @@ struct TopBarView: View {
             .help("搜索")
             SearchTextField(text: $query,
                             placeholder: "搜索视频、UP主",
+                            monitor: clickMonitor,
                             onClick: { openSearchPanel() },
                             onSubmit: { submitSearch() })
                 .frame(height: 18)
@@ -244,9 +251,12 @@ struct TopBarView: View {
     }
 
     /// 监听主窗口的鼠标点击：点在搜索框与面板之外时取消焦点并收起面板。
+    /// 监视器实例随顶栏持有，避免全局单例的可变闭包状态被任意改写。
     private func setupClickMonitor() {
+        let monitor = clickMonitor ?? SearchClickMonitor()
+        clickMonitor = monitor
         let model = searchPanel
-        SearchClickMonitor.shared.insideRect = { [weak model] in
+        monitor.insideRect = { [weak model] in
             guard let model else { return .zero }
             let anchor = model.anchor
             guard anchor.width > 0 else { return .zero }
@@ -258,13 +268,13 @@ struct TopBarView: View {
                                width: 320, height: 406)
             return field.union(panel)
         }
-        SearchClickMonitor.shared.onOutsideClick = { [weak model] in
+        monitor.onOutsideClick = { [weak model, weak monitor] in
             guard let model else { return }
-            SearchClickMonitor.shared.window?.makeFirstResponder(nil)
+            monitor?.window?.makeFirstResponder(nil)
             model.visible = false
             model.suggestions = []
         }
-        SearchClickMonitor.shared.start()
+        monitor.start()
     }
 }
 
@@ -430,10 +440,9 @@ struct SearchPanelView: View {
 ///
 /// macOS 上点击非输入控件不会让文本字段自动失焦，光标会一直闪烁，
 /// 面板也会一直挂着，因此用本地事件监视器统一处理。
+/// 实例由 TopBarView 持有，随顶栏生命周期创建与释放，不再使用全局单例。
 @MainActor
 final class SearchClickMonitor {
-    static let shared = SearchClickMonitor()
-
     weak var window: NSWindow?
     /// 搜索框与面板所在的区域（主界面根坐标），区域内点击不处理。
     var insideRect: () -> CGRect = { .zero }
@@ -456,6 +465,13 @@ final class SearchClickMonitor {
             return event
         }
     }
+
+    func stop() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        monitor = nil
+    }
 }
 
 /// 搜索输入框：SwiftUI 的 TextField 会把点击事件吃掉，已聚焦时再次点击收不到，
@@ -463,11 +479,14 @@ final class SearchClickMonitor {
 struct SearchTextField: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
+    /// 点击监视器：输入框挂载到窗口时登记窗口引用。
+    var monitor: SearchClickMonitor?
     var onClick: () -> Void
     var onSubmit: () -> Void
 
     func makeNSView(context: Context) -> ClickableTextField {
         let field = ClickableTextField()
+        field.monitor = monitor
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -490,6 +509,11 @@ struct SearchTextField: NSViewRepresentable {
     func updateNSView(_ nsView: ClickableTextField, context: Context) {
         context.coordinator.parent = self
         nsView.onClick = onClick
+        nsView.monitor = monitor
+        // 监视器实例在 onAppear 才创建，这里补登窗口引用，避免时序空隙。
+        if let window = nsView.window {
+            monitor?.window = window
+        }
         if nsView.stringValue != text {
             nsView.stringValue = text
         }
@@ -525,6 +549,7 @@ struct SearchTextField: NSViewRepresentable {
 /// 每次鼠标按下都回调，用于重复弹出搜索面板。
 final class ClickableTextField: NSTextField {
     var onClick: (() -> Void)?
+    weak var monitor: SearchClickMonitor?
 
     override func mouseDown(with event: NSEvent) {
         onClick?()
@@ -536,7 +561,7 @@ final class ClickableTextField: NSTextField {
         // 记录主窗口，供点击监视器判断点击是否发生在搜索框内。
         // 视图被移出窗口时会回调 nil，此时保留上一次的窗口，避免监视器失效。
         if let window {
-            SearchClickMonitor.shared.window = window
+            monitor?.window = window
         }
     }
 }

@@ -60,6 +60,10 @@ struct LiveView: View {
                             LiveCardView(room: room) {
                                 PlayerWindowController.shared.openLive(room: room, app: app)
                             }
+                            // 悬停即预取播放信息并预热 CDN，减少点进直播间后的首帧等待。
+                            .onHover { inside in
+                                if inside { LivePrefetcher.shared.prefetch(roomID: room.id) }
+                            }
                         }
                     }
 

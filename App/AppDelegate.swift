@@ -38,6 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configureMainWindow()
     }
 
+    /// 从其他窗口（如关注列表）跳转时把主窗口提到最前，保证跳转结果可见。
+    func bringMainWindowToFront() {
+        guard let mainWindow else { return }
+        if mainWindow.isMiniaturized {
+            mainWindow.deminiaturize(nil)
+        }
+        mainWindow.makeKeyAndOrderFront(nil)
+    }
+
     /// MainView 所在窗口注册为主窗口（设置等其它窗口不参与）。
     func registerMainWindow(_ window: NSWindow) {
         if mainWindow !== window {

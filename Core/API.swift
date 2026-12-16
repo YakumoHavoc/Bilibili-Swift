@@ -754,6 +754,15 @@ enum BiliAPI {
         )
     }
 
+    /// 拉黑 / 取消拉黑：`x/relation/modify` 的 act 5 为拉黑、6 为取消拉黑。
+    static func blockUser(mid: Int, block: Bool) async throws -> Int {
+        try await BiliClient.shared.postForm(
+            "https://api.bilibili.com/x/relation/modify",
+            params: ["fid": String(mid), "act": block ? "5" : "6", "re_src": "11"],
+            referer: "https://space.bilibili.com/\(mid)"
+        )
+    }
+
     /// 关注分组列表（含特别关注与默认分组）。
     static func followingTags() async throws -> [FollowingTag] {
         try await BiliClient.shared.get(
@@ -793,22 +802,38 @@ enum BiliAPI {
     }
 
     /// 关注列表（需要登录，对方未公开时接口会报错）。
-    /// `tagID` 传入关注分组 id 时只返回该分组的成员（默认分组为 -10，特别关注为 0）。
-    static func spaceFollowings(mid: Int, page: Int = 1, pageSize: Int = 30,
-                                tagID: Int? = nil) async throws -> SpaceUserListData {
-        var params = [
-            "vmid": String(mid),
-            "pn": String(page),
-            "ps": String(pageSize),
-            "order": "attention"
-        ]
-        if let tagID { params["tagid"] = String(tagID) }
-        return try await BiliClient.shared.get(
+    /// 注意：该接口不支持按分组过滤（传入 `tagid` 会被忽略，始终返回全部关注），
+    /// 分组内成员请使用 `followingsInTag`。
+    static func spaceFollowings(mid: Int, page: Int = 1, pageSize: Int = 30) async throws -> SpaceUserListData {
+        try await BiliClient.shared.get(
             "https://api.bilibili.com/x/relation/followings",
-            params: params,
+            params: [
+                "vmid": String(mid),
+                "pn": String(page),
+                "ps": String(pageSize),
+                "order": "attention"
+            ],
             referer: "https://space.bilibili.com/\(mid)/fans/follow",
             signed: true
         )
+    }
+
+    /// 某个关注分组内的成员列表。
+    /// 接口与其他列表接口不同：`data` 直接是用户数组，没有分页总数。
+    static func followingsInTag(mid: Int, tagID: Int,
+                                page: Int = 1, pageSize: Int = 30) async throws -> SpaceUserListData {
+        let list: [SpaceUserDTO] = try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/relation/tag",
+            params: [
+                "mid": String(mid),
+                "tagid": String(tagID),
+                "pn": String(page),
+                "ps": String(pageSize)
+            ],
+            referer: "https://space.bilibili.com/\(mid)/fans/follow",
+            signed: true
+        )
+        return SpaceUserListData(list: list, count: nil, total: nil)
     }
 
     static func spaceVideos(mid: Int, page: Int = 1) async throws -> SpaceVideoData {

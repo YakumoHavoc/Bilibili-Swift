@@ -21,31 +21,37 @@ enum DynamicFilter: String, CaseIterable, Identifiable {
 
 struct DynamicView: View {
     @EnvironmentObject private var app: AppState
+    /// 数据与操作都在 ViewModel 里，视图只做渲染与转发。
+    @StateObject private var vm = DynamicViewModel()
 
-    /// 记录各 UP 主“已看过”的最新动态时间（秒级时间戳）。
-    private static let seenBaselineKey = "dynamic.seenByMid.v2"
-
-    @State private var filter: DynamicFilter = .all
-    @State private var items: [DynamicItem] = []
-    @State private var offset: String?
-    @State private var isLoading = false
-    @State private var isLoadingMore = false
-    @State private var errorMessage: String?
-    @State private var hasMore = true
-    @State private var followings: [FollowingUser] = []
-    @State private var allFollowings: [FollowingUser] = []
-    @State private var lives: [FollowingLiveRoom] = []
-    @State private var updatedMids: Set<Int> = []
-    /// 有新动态的 UP 主（取自动态流本身，不依赖关注列表首页）。
-    @State private var updateAuthors: [FollowingUser] = []
-    /// 当前在动态页内查看的 UP 主，nil 表示全部动态。
-    @State private var selectedAuthor: FollowingUser?
+    // 仅视图自身的交互状态
     @State private var commentTarget: DynamicItem?
     @State private var imageViewer: ImageViewerPayload?
     @State private var forwardTarget: DynamicDetailTarget?
     /// 关注头像横滑区域的位置与翻页索引。
     @State private var avatarMetrics = AvatarScrollMetrics()
     @State private var avatarAnchor = 0
+
+    // 数据状态的同名投影，渲染代码保持原样。
+    private var filter: DynamicFilter {
+        get { vm.filter }
+        nonmutating set { vm.filter = newValue }
+    }
+    private var selectedAuthor: FollowingUser? {
+        get { vm.selectedAuthor }
+        nonmutating set { vm.selectedAuthor = newValue }
+    }
+    private var items: [DynamicItem] { vm.items }
+    private var offset: String? { vm.offset }
+    private var isLoading: Bool { vm.isLoading }
+    private var isLoadingMore: Bool { vm.isLoadingMore }
+    private var errorMessage: String? { vm.errorMessage }
+    private var hasMore: Bool { vm.hasMore }
+    private var followings: [FollowingUser] { vm.followings }
+    private var allFollowings: [FollowingUser] { vm.allFollowings }
+    private var lives: [FollowingLiveRoom] { vm.lives }
+    private var updatedMids: Set<Int> { vm.updatedMids }
+    private var updateAuthors: [FollowingUser] { vm.updateAuthors }
 
     var body: some View {
         Group {
@@ -78,6 +84,7 @@ struct DynamicView: View {
         }
         .task {
             guard BiliClient.shared.isLoggedIn else { return }
+            vm.app = app
             await loadSidebar()
             if items.isEmpty { await reload() }
         }
@@ -426,162 +433,10 @@ struct DynamicView: View {
 
     // MARK: - 数据
 
-    private func loadSidebar() async {
-        if let mid = app.user?.mid,
-           let data = try? await BiliAPI.followings(mid: mid) {
-            allFollowings = (data.list ?? []).compactMap { dto in
-                guard let mid = dto.mid else { return nil }
-                return FollowingUser(id: mid, name: dto.uname ?? "", face: ImageURL.fix(dto.face))
-            }
-            applyFollowingsOrder()
-        }
-        if let data = try? await BiliAPI.followingLiveFeed() {
-            lives = (data.list ?? []).map { FollowingLiveRoom(dto: $0) }
-        }
-    }
-
-    private func reload() async {
-        if let author = selectedAuthor {
-            await loadAuthor(author)
-            return
-        }
-        isLoading = true
-        errorMessage = nil
-        offset = nil
-        hasMore = true
-        do {
-            let data = try await BiliAPI.dynamicFeed(type: filter.rawValue)
-            items = data.items ?? []
-            offset = data.offset
-            hasMore = data.has_more ?? false
-            // 未读标记基于「全部动态」计算，切换分类时保留原标记。
-            if filter == .all { detectUpdates() }
-        } catch {
-            items = []
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
-    }
-
-    /// 对比上次点开该 UP 时记录的最新动态时间，找出有新动态的 UP 主。
-    /// 这里只读取基线，真正推进基线在点开该 UP 头像查看其动态时。
-    private func detectUpdates() {
-        let stored = seenMap()
-        var latest: [String: Int] = [:]
-
-        for item in items {
-            guard let mid = item.modules?.module_author?.mid,
-                  let ts = item.modules?.module_author?.pub_ts else { continue }
-            latest[String(mid)] = max(latest[String(mid)] ?? 0, ts)
-        }
-
-        // 没有基线（从未点开过该 UP）时也视为有更新，直到点开其头像查看动态。
-        var updated: Set<Int> = []
-        for (midKey, ts) in latest {
-            guard let mid = Int(midKey) else { continue }
-            if let seen = stored[midKey] {
-                if ts > seen { updated.insert(mid) }
-            } else {
-                updated.insert(mid)
-            }
-        }
-        updatedMids = updated
-
-        // 关注列表只加载了首页（30 个），动态流里的 UP 往往不在其中，
-        // 这里用动态作者补全头像行，保证有更新的 UP 一定能显示出来并带标记。
-        var seenAuthors = Set<Int>()
-        updateAuthors = items.compactMap { item -> FollowingUser? in
-            guard let author = item.modules?.module_author,
-                  let mid = author.mid, updated.contains(mid),
-                  seenAuthors.insert(mid).inserted else { return nil }
-            return FollowingUser(id: mid,
-                                 name: author.name ?? "UP主",
-                                 face: ImageURL.fix(author.face))
-        }
-        applyFollowingsOrder()
-    }
-
-    private func seenMap() -> [String: Int] {
-        let raw = UserDefaults.standard.dictionary(forKey: Self.seenBaselineKey) as? [String: NSNumber] ?? [:]
-        return raw.mapValues { $0.intValue }
-    }
-
-    /// 把当前 feed 中各 UP 的最新动态时间写入基线，作为“已看过”的位置。
-    /// 传入 mid 时只推进该 UP 主，用于点击头像的场景。
-    private func markSeen(mid: Int? = nil) {
-        var stored = seenMap()
-        for item in items {
-            guard let itemMid = item.modules?.module_author?.mid,
-                  let ts = item.modules?.module_author?.pub_ts else { continue }
-            if let mid, itemMid != mid { continue }
-            let key = String(itemMid)
-            stored[key] = max(stored[key] ?? 0, ts)
-        }
-        UserDefaults.standard.set(stored, forKey: Self.seenBaselineKey)
-    }
-
-    /// 有新动态的 UP 主排到前面，其余保持关注列表原顺序。
-    private func applyFollowingsOrder() {
-        let updatedIds = Set(updateAuthors.map(\.id))
-        followings = updateAuthors + allFollowings.filter { !updatedIds.contains($0.id) }
-    }
-
-    /// 在当前动态页内切换到某个 UP 主的动态，并清除其未读标记。
-    private func selectAuthor(_ user: FollowingUser) {
-        guard selectedAuthor?.id != user.id else { return }
-        markSeen(mid: user.id)
-        updatedMids.remove(user.id)
-        applyFollowingsOrder()
-        selectedAuthor = user
-        Task { await loadAuthor(user) }
-    }
-
-    private func loadAuthor(_ user: FollowingUser) async {
-        isLoading = true
-        errorMessage = nil
-        offset = nil
-        hasMore = true
-        items = []
-        do {
-            let data = try await BiliAPI.spaceDynamics(mid: user.id)
-            guard selectedAuthor?.id == user.id else { return }
-            items = data.items ?? []
-            offset = data.offset
-            hasMore = data.has_more ?? false
-            // 已进入该 UP 的动态列表，把基线推进到最新一条。
-            markSeen(mid: user.id)
-        } catch {
-            guard selectedAuthor?.id == user.id else { return }
-            items = []
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
-    }
-
-    private func loadMore() async {
-        guard !isLoading, !isLoadingMore, hasMore, let offset else { return }
-        isLoadingMore = true
-        do {
-            if let author = selectedAuthor {
-                let data = try await BiliAPI.spaceDynamics(mid: author.id, offset: offset)
-                guard selectedAuthor?.id == author.id else {
-                    isLoadingMore = false
-                    return
-                }
-                items += data.items ?? []
-                self.offset = data.offset
-                hasMore = data.has_more ?? false
-            } else {
-                let data = try await BiliAPI.dynamicFeed(type: filter.rawValue, offset: offset)
-                items += data.items ?? []
-                self.offset = data.offset
-                hasMore = data.has_more ?? false
-            }
-        } catch {
-            hasMore = false
-        }
-        isLoadingMore = false
-    }
+    private func loadSidebar() async { await vm.loadSidebar() }
+    private func reload() async { await vm.reload() }
+    private func loadMore() async { await vm.loadMore() }
+    private func selectAuthor(_ user: FollowingUser) { vm.selectAuthor(user) }
 }
 
 // MARK: - 动态卡片
@@ -1282,13 +1137,28 @@ struct DynamicCommentList: View {
 
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
-    @State private var replies: [Reply] = []
-    @State private var page = 1
-    @State private var hasMore = true
-    @State private var isLoading = true
-    @State private var isLoadingMore = false
-    @State private var errorMessage: String?
+    /// 数据加载在 ViewModel 里，视图只做渲染与转发。
+    @StateObject private var vm: DynamicCommentListViewModel
     @State private var viewer: ImageViewerPayload?
+
+    init(commentType: Int, commentID: String, refererID: String,
+         note: String?, total: Binding<Int>, embedded: Bool) {
+        self.commentType = commentType
+        self.commentID = commentID
+        self.refererID = refererID
+        self.note = note
+        self._total = total
+        self.embedded = embedded
+        _vm = StateObject(wrappedValue: DynamicCommentListViewModel(commentType: commentType,
+                                                                    commentID: commentID,
+                                                                    refererID: refererID))
+    }
+
+    private var replies: [Reply] { vm.replies }
+    private var hasMore: Bool { vm.hasMore }
+    private var isLoading: Bool { vm.isLoading }
+    private var isLoadingMore: Bool { vm.isLoadingMore }
+    private var errorMessage: String? { vm.errorMessage }
 
     var body: some View {
         Group {
@@ -1301,7 +1171,14 @@ struct DynamicCommentList: View {
         .sheet(item: $viewer) { payload in
             ImageViewerSheet(payload: payload)
         }
-        .task { await load(reset: true) }
+        .task { await reload() }
+    }
+
+    /// 首次加载 / 重试：成功后把评论总数同步给外层。
+    private func reload() async {
+        if let count = await vm.load(reset: true) {
+            total = count
+        }
     }
 
     @ViewBuilder
@@ -1320,7 +1197,7 @@ struct DynamicCommentList: View {
                 Text(errorMessage)
                     .font(.ui(12))
                     .foregroundStyle(Palette.text3)
-                Button("重试") { Task { await load(reset: true) } }
+                Button("重试") { Task { await reload() } }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 40)
@@ -1346,7 +1223,7 @@ struct DynamicCommentList: View {
                 } else if hasMore {
                     Color.clear
                         .frame(height: 2)
-                        .onAppear { Task { await load(reset: false) } }
+                        .onAppear { Task { await vm.load(reset: false) } }
                 } else {
                     Text("没有更多评论了")
                         .font(.ui(11))
@@ -1422,45 +1299,6 @@ struct DynamicCommentList: View {
             }
             Spacer(minLength: 0)
         }
-    }
-
-    private func load(reset: Bool) async {
-        if reset {
-            isLoading = true
-            errorMessage = nil
-            page = 1
-            hasMore = true
-        } else {
-            guard hasMore, !isLoadingMore else { return }
-            isLoadingMore = true
-        }
-
-        do {
-            let data = try await BiliAPI.dynamicReplies(oid: commentID,
-                                                        commentType: commentType,
-                                                        refererID: refererID,
-                                                        page: page)
-            let incoming = data.replies ?? []
-            if reset {
-                replies = incoming
-                total = data.page?.count ?? incoming.count
-                page = 2
-            } else {
-                replies += incoming
-                page += 1
-            }
-            hasMore = incoming.count >= 20
-        } catch {
-            if reset {
-                replies = []
-                errorMessage = error.localizedDescription
-            } else {
-                hasMore = false
-            }
-        }
-
-        isLoading = false
-        isLoadingMore = false
     }
 }
 

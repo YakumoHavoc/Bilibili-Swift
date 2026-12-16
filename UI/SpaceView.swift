@@ -21,51 +21,51 @@ private enum SpaceTab: String, CaseIterable, Identifiable {
 struct SpaceView: View {
     @EnvironmentObject private var app: AppState
     let mid: Int
+    /// 数据与操作都在 ViewModel 里，视图只做渲染与转发。
+    @StateObject private var vm: SpaceViewModel
 
+    init(mid: Int) {
+        self.mid = mid
+        _vm = StateObject(wrappedValue: SpaceViewModel(mid: mid))
+    }
+
+    // 仅视图自身的交互状态
     @State private var tab: SpaceTab = .home
-
-    // 主页（投稿）
-    @State private var info: SpaceInfoData?
-    /// 粉丝数 / 关注数（来自关系统计接口）。
-    @State private var relation: RelationStatData?
-    /// 与当前 UP 主的关注关系（是否已关注、所在分组）。
-    @State private var relationDetail: RelationDetail?
-    @State private var followTags: [FollowingTag] = []
     @State private var showFollowTags = false
-    @State private var videos: [VideoCard] = []
-    @State private var page = 1
-    @State private var total = 0
-    @State private var isLoading = false
-    @State private var isLoadingMore = false
-    @State private var errorMessage: String?
-
-    // 动态
-    @State private var dynamics: [DynamicItem] = []
-    @State private var dynamicOffset: String?
-    @State private var hasMoreDynamics = true
-    @State private var isLoadingDynamics = false
-    @State private var isLoadingMoreDynamics = false
-    @State private var dynamicError: String?
     @State private var commentTarget: DynamicItem?
     @State private var imageViewer: ImageViewerPayload?
     @State private var forwardTarget: DynamicDetailTarget?
-
-    // 合集和系列
-    @State private var collections: [SpaceCollection] = []
-    @State private var collectionPage = 1
-    @State private var collectionTotal = 0
-    @State private var isLoadingCollections = false
-    @State private var isLoadingMoreCollections = false
-    @State private var collectionError: String?
     @State private var collectionTarget: SpaceCollection?
 
-    private var hasMore: Bool { videos.count < total }
+    // 数据状态的同名只读投影，渲染代码保持原样。
+    private var info: SpaceInfoData? { vm.info }
+    private var relation: RelationStatData? { vm.relation }
+    private var relationDetail: RelationDetail? { vm.relationDetail }
+    private var followTags: [FollowingTag] { vm.followTags }
+    private var videos: [VideoCard] { vm.videos }
+    private var total: Int { vm.total }
+    private var isLoading: Bool { vm.isLoading }
+    private var isLoadingMore: Bool { vm.isLoadingMore }
+    private var errorMessage: String? { vm.errorMessage }
+    private var dynamics: [DynamicItem] { vm.dynamics }
+    private var hasMoreDynamics: Bool { vm.hasMoreDynamics }
+    private var isLoadingDynamics: Bool { vm.isLoadingDynamics }
+    private var isLoadingMoreDynamics: Bool { vm.isLoadingMoreDynamics }
+    private var dynamicError: String? { vm.dynamicError }
+    private var collections: [SpaceCollection] { vm.collections }
+    private var collectionTotal: Int { vm.collectionTotal }
+    private var isLoadingCollections: Bool { vm.isLoadingCollections }
+    private var isLoadingMoreCollections: Bool { vm.isLoadingMoreCollections }
+    private var collectionError: String? { vm.collectionError }
+    private var hasMore: Bool { vm.hasMore }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 if let info {
                     header(info)
+                } else if vm.isAccountDeleted {
+                    deletedHeader
                 }
 
                 tabBar
@@ -83,6 +83,7 @@ struct SpaceView: View {
         }
         .background(Palette.bg)
         .task(id: mid) {
+            vm.app = app
             reset()
             await reload()
         }
@@ -99,7 +100,7 @@ struct SpaceView: View {
         .sheet(item: $collectionTarget) { collection in
             SpaceCollectionSheet(mid: mid,
                                  collection: collection,
-                                 upName: info?.name ?? "")
+                                 upName: vm.displayName)
         }
     }
 
@@ -140,6 +141,7 @@ struct SpaceView: View {
             Spacer()
             if mid != app.user?.mid {
                 followButton
+                blockButton
             }
             if let url = URL(string: "https://space.bilibili.com/\(mid)") {
                 Button {
@@ -161,10 +163,49 @@ struct SpaceView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private var fansCount: Int { relation?.follower ?? info?.fans ?? 0 }
-    private var followingCount: Int { relation?.following ?? info?.attention ?? 0 }
+    private var fansCount: Int { vm.fansCount }
+    private var followingCount: Int { vm.followingCount }
+    private var isFollowing: Bool { vm.isFollowing }
+    private var isBlocked: Bool { vm.isBlocked }
 
-    private var isFollowing: Bool { relationDetail?.isFollowing ?? false }
+    /// 已注销账号的头部：拿不到头像、昵称、签名等资料，只提示账号状态并保留投稿入口。
+    private var deletedHeader: some View {
+        HStack(alignment: .center, spacing: 18) {
+            Image(systemName: "person.crop.circle.badge.xmark")
+                .font(.ui(52, weight: .light))
+                .foregroundStyle(Palette.text3.opacity(0.7))
+                .frame(width: 84, height: 84)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("账号已注销")
+                    .font(.ui(20, weight: .semibold))
+                    .foregroundStyle(Palette.text1)
+                Text("该账号已注销，以下为其历史投稿视频")
+                    .font(.ui(12))
+                    .foregroundStyle(Palette.text2)
+                Text("\(Fmt.count(total)) 投稿")
+                    .font(.ui(11))
+                    .foregroundStyle(Palette.text3)
+            }
+            Spacer()
+            if let url = URL(string: "https://space.bilibili.com/\(mid)") {
+                Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Text("在浏览器打开")
+                        .font(.ui(12))
+                        .foregroundStyle(Palette.text2)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Palette.bgRegular)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(18)
+        .background(Palette.bgThin)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
 
     // MARK: - 关注与分组
 
@@ -190,29 +231,40 @@ struct SpaceView: View {
         }
     }
 
-    private func handleFollowTap() {
-        guard BiliClient.shared.isLoggedIn else {
-            app.showLogin = true
-            return
+    /// 拉黑 / 取消拉黑按钮。
+    private var blockButton: some View {
+        Button(action: handleBlockTap) {
+            Text(isBlocked ? "已拉黑" : "拉黑")
+                .font(.ui(12, weight: .medium))
+                .foregroundStyle(isBlocked ? Palette.text3 : Palette.text2)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Palette.bgRegular)
+                .clipShape(Capsule())
+                .contentShape(Capsule())
         }
-        guard !isFollowing else {
-            showFollowTags = true
-            return
-        }
+        .buttonStyle(.plain)
+        .help(isBlocked ? "取消拉黑" : "拉黑后不再看到该用户的内容")
+    }
+
+    private func handleBlockTap() {
         Task {
-            do {
-                let code = try await BiliAPI.modifyRelation(mid: mid, follow: true)
-                guard code == 0 else {
-                    app.showToast("关注失败（\(code)）")
-                    return
-                }
-                relationDetail = try? await BiliAPI.relationDetail(mid: mid)
-                relation = try? await BiliAPI.relationStat(mid: mid)
-                app.showToast("已关注")
-                // 关注成功后直接弹出分组面板，便于马上归类。
+            let done = await vm.toggleBlock()
+            if !done {
+                app.showLogin = true
+            }
+        }
+    }
+
+    private func handleFollowTap() {
+        Task {
+            switch await vm.follow() {
+            case .needLogin:
+                app.showLogin = true
+            case .openTags:
                 showFollowTags = true
-            } catch {
-                app.showToast("关注失败：\(error.localizedDescription)")
+            case .none:
+                break
             }
         }
     }
@@ -298,47 +350,15 @@ struct SpaceView: View {
     }
 
     private func loadFollowTags() async {
-        if followTags.isEmpty {
-            followTags = (try? await BiliAPI.followingTags()) ?? []
-        }
-        if relationDetail == nil {
-            relationDetail = try? await BiliAPI.relationDetail(mid: mid)
-        }
+        await vm.loadFollowTags()
     }
 
     private func moveToTag(_ tag: FollowingTag) async {
-        // 以服务端最新分组为准，避免用过期状态当「原分组」导致参数错误。
-        let latest = try? await BiliAPI.relationDetail(mid: mid)
-        let before = latest?.tagIDs ?? relationDetail?.tagIDs ?? [-10]
-        do {
-            let code = try await BiliAPI.moveUsersToTags(fids: [mid],
-                                                        beforeTagids: before,
-                                                        afterTagids: [tag.id])
-            guard code == 0 else {
-                app.showToast("分组设置失败（\(code)）")
-                return
-            }
-            relationDetail = try? await BiliAPI.relationDetail(mid: mid)
-            followTags = (try? await BiliAPI.followingTags()) ?? followTags
-            app.showToast("已移动到「\(tag.displayName)」")
-        } catch {
-            app.showToast("分组设置失败：\(error.localizedDescription)")
-        }
+        await vm.moveToTag(tag)
     }
 
     private func unfollowUser() async {
-        do {
-            let code = try await BiliAPI.modifyRelation(mid: mid, follow: false)
-            guard code == 0 else {
-                app.showToast("取消关注失败（\(code)）")
-                return
-            }
-            relationDetail = try? await BiliAPI.relationDetail(mid: mid)
-            relation = try? await BiliAPI.relationStat(mid: mid)
-            app.showToast("已取消关注")
-        } catch {
-            app.showToast("取消关注失败：\(error.localizedDescription)")
-        }
+        await vm.unfollow()
     }
 
     /// 粉丝 / 关注数，点击在独立窗口查看对应列表。
@@ -360,7 +380,7 @@ struct SpaceView: View {
     /// 粉丝 / 关注列表在独立窗口打开，点击其中的人不会关闭列表。
     private func openUserList(kind: SpaceUserListKind) {
         UserListWindowController.shared.open(mid: mid,
-                                             upName: info?.name ?? "",
+                                             upName: vm.displayName,
                                              kind: kind,
                                              app: app)
     }
@@ -419,6 +439,12 @@ struct SpaceView: View {
             LoadingStateView()
         } else if let errorMessage, videos.isEmpty {
             ErrorStateView(message: errorMessage) { Task { await reload() } }
+        } else if videos.isEmpty {
+            Text("TA 还没有投稿视频")
+                .font(.ui(12))
+                .foregroundStyle(Palette.text3)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
         } else {
             Text("TA 的投稿")
                 .font(.ui(16, weight: .semibold))
@@ -567,155 +593,18 @@ struct SpaceView: View {
 
     private func reset() {
         tab = .home
-        info = nil
-        relation = nil
-        relationDetail = nil
-        followTags = []
         showFollowTags = false
-        videos = []
-        total = 0
-        page = 1
-        errorMessage = nil
-        dynamics = []
-        dynamicOffset = nil
-        hasMoreDynamics = true
-        dynamicError = nil
-        collections = []
-        collectionPage = 1
-        collectionTotal = 0
-        collectionError = nil
+        vm.reset()
     }
 
-    private func reload() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            async let infoTask = BiliAPI.spaceInfo(mid: mid)
-            async let videoTask = BiliAPI.spaceVideos(mid: mid, page: 1)
-            info = try await infoTask
-            let data = try await videoTask
-            videos = (data.list?.vlist ?? []).map { map($0, name: info?.name ?? "") }
-            total = data.page?.count ?? videos.count
-            page = 2
-
-            // 粉丝数 / 关注数来自独立的关系统计接口，失败时保留 0。
-            relation = try? await BiliAPI.relationStat(mid: mid)
-
-            // 关注状态只在自己的空间以外查询，未登录时接口会报错，忽略即可。
-            if mid != app.user?.mid {
-                relationDetail = try? await BiliAPI.relationDetail(mid: mid)
-            }
-
-            // 合集数量只用于页签计数，失败不影响主页内容。
-            let collectionData = try? await BiliAPI.spaceCollections(mid: mid, page: 1)
-            if let lists = collectionData?.items_lists {
-                collections = (lists.seasons_list ?? []) + (lists.series_list ?? [])
-                collectionTotal = lists.page?.total ?? collections.count
-                collectionPage = 2
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
-    }
-
-    private func loadMore() async {
-        guard !isLoading, !isLoadingMore, hasMore else { return }
-        isLoadingMore = true
-        do {
-            let data = try await BiliAPI.spaceVideos(mid: mid, page: page)
-            videos += (data.list?.vlist ?? []).map { map($0, name: info?.name ?? "") }
-            total = data.page?.count ?? total
-            page += 1
-        } catch {
-            total = videos.count
-        }
-        isLoadingMore = false
-    }
-
-    private func loadDynamicsIfNeeded() async {
-        guard dynamics.isEmpty, !isLoadingDynamics else { return }
-        await loadDynamics()
-    }
-
-    private func loadDynamics() async {
-        guard !isLoadingDynamics else { return }
-        isLoadingDynamics = true
-        dynamicError = nil
-        do {
-            let data = try await BiliAPI.spaceDynamics(mid: mid)
-            dynamics = data.items ?? []
-            dynamicOffset = data.offset
-            hasMoreDynamics = data.has_more ?? false
-        } catch {
-            dynamicError = error.localizedDescription
-        }
-        isLoadingDynamics = false
-    }
-
-    private func loadMoreDynamics() async {
-        guard !isLoadingMoreDynamics, hasMoreDynamics, let offset = dynamicOffset else { return }
-        isLoadingMoreDynamics = true
-        do {
-            let data = try await BiliAPI.spaceDynamics(mid: mid, offset: offset)
-            dynamics += data.items ?? []
-            dynamicOffset = data.offset
-            hasMoreDynamics = data.has_more ?? false
-        } catch {
-            hasMoreDynamics = false
-        }
-        isLoadingMoreDynamics = false
-    }
-
-    private func loadCollectionsIfNeeded() async {
-        guard collections.isEmpty, !isLoadingCollections else { return }
-        await loadCollections()
-    }
-
-    private func loadCollections() async {
-        guard !isLoadingCollections else { return }
-        isLoadingCollections = true
-        collectionError = nil
-        do {
-            let data = try await BiliAPI.spaceCollections(mid: mid, page: 1)
-            let lists = data.items_lists
-            collections = (lists?.seasons_list ?? []) + (lists?.series_list ?? [])
-            collectionTotal = lists?.page?.total ?? collections.count
-            collectionPage = 2
-        } catch {
-            collectionError = error.localizedDescription
-        }
-        isLoadingCollections = false
-    }
-
-    private func loadMoreCollections() async {
-        guard !isLoadingMoreCollections, collections.count < collectionTotal else { return }
-        isLoadingMoreCollections = true
-        do {
-            let data = try await BiliAPI.spaceCollections(mid: mid, page: collectionPage)
-            let lists = data.items_lists
-            collections += (lists?.seasons_list ?? []) + (lists?.series_list ?? [])
-            collectionTotal = lists?.page?.total ?? collectionTotal
-            collectionPage += 1
-        } catch {
-            collectionTotal = collections.count
-        }
-        isLoadingMoreCollections = false
-    }
-
-    private func map(_ dto: SpaceVideoDTO, name: String) -> VideoCard {
-        VideoCard(id: dto.bvid ?? "av\(dto.aid ?? 0)",
-                  bvid: dto.bvid,
-                  aid: dto.aid,
-                  title: dto.title ?? "",
-                  cover: ImageURL.fix(dto.pic),
-                  duration: Fmt.durationString(dto.length),
-                  upName: dto.author ?? name,
-                  upMid: dto.mid ?? mid,
-                  views: dto.play ?? 0,
-                  danmaku: dto.comment ?? 0,
-                  pubdate: dto.created ?? 0)
-    }
+    private func reload() async { await vm.reload() }
+    private func loadMore() async { await vm.loadMore() }
+    private func loadDynamicsIfNeeded() async { await vm.loadDynamicsIfNeeded() }
+    private func loadDynamics() async { await vm.loadDynamics() }
+    private func loadMoreDynamics() async { await vm.loadMoreDynamics() }
+    private func loadCollectionsIfNeeded() async { await vm.loadCollectionsIfNeeded() }
+    private func loadCollections() async { await vm.loadCollections() }
+    private func loadMoreCollections() async { await vm.loadMoreCollections() }
 }
 
 // MARK: - 合集 / 系列详情
@@ -729,14 +618,24 @@ struct SpaceCollectionSheet: View {
     let collection: SpaceCollection
     let upName: String
 
-    @State private var videos: [VideoCard] = []
-    @State private var page = 1
-    @State private var total = 0
-    @State private var isLoading = true
-    @State private var isLoadingMore = false
-    @State private var errorMessage: String?
+    /// 数据加载在 ViewModel 里，视图只做渲染与转发。
+    @StateObject private var vm: SpaceCollectionViewModel
 
-    private var hasMore: Bool { videos.count < total }
+    init(mid: Int, collection: SpaceCollection, upName: String) {
+        self.mid = mid
+        self.collection = collection
+        self.upName = upName
+        _vm = StateObject(wrappedValue: SpaceCollectionViewModel(mid: mid,
+                                                                collection: collection,
+                                                                upName: upName))
+    }
+
+    private var videos: [VideoCard] { vm.videos }
+    private var total: Int { vm.total }
+    private var isLoading: Bool { vm.isLoading }
+    private var isLoadingMore: Bool { vm.isLoadingMore }
+    private var errorMessage: String? { vm.errorMessage }
+    private var hasMore: Bool { vm.hasMore }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -772,7 +671,7 @@ struct SpaceCollectionSheet: View {
                     LoadingStateView()
                         .padding(.vertical, 60)
                 } else if let errorMessage, videos.isEmpty {
-                    ErrorStateView(message: errorMessage) { Task { await load(reset: true) } }
+                    ErrorStateView(message: errorMessage) { Task { await vm.load(reset: true) } }
                         .padding(.vertical, 40)
                 } else if videos.isEmpty {
                     Text("该合集还没有视频")
@@ -791,7 +690,7 @@ struct SpaceCollectionSheet: View {
                         } else if hasMore {
                             Color.clear
                                 .frame(height: 2)
-                                .onAppear { Task { await load(reset: false) } }
+                                .onAppear { Task { await vm.load(reset: false) } }
                         }
                     }
                     .padding(20)
@@ -800,71 +699,7 @@ struct SpaceCollectionSheet: View {
         }
         .frame(width: 780, height: 660)
         .background(Palette.bg)
-        .task { await load(reset: true) }
-    }
-
-    private func load(reset: Bool) async {
-        if reset {
-            isLoading = true
-            errorMessage = nil
-            page = 1
-            videos = []
-        } else {
-            guard !isLoadingMore, hasMore else { return }
-            isLoadingMore = true
-        }
-
-        do {
-            let data: SpaceArchiveData
-            if let seasonID = collection.meta?.season_id {
-                data = try await BiliAPI.spaceSeasonArchives(mid: mid,
-                                                             seasonID: seasonID,
-                                                             page: page)
-            } else if let seriesID = collection.meta?.series_id {
-                data = try await BiliAPI.spaceSeriesArchives(mid: mid,
-                                                            seriesID: seriesID,
-                                                            page: page)
-            } else {
-                total = 0
-                isLoading = false
-                isLoadingMore = false
-                return
-            }
-
-            let incoming = (data.archives ?? []).map { video($0) }
-            if reset {
-                videos = incoming
-                total = data.page?.total ?? incoming.count
-                page = 2
-            } else {
-                videos += incoming
-                total = data.page?.total ?? total
-                page += 1
-            }
-        } catch {
-            if reset {
-                errorMessage = error.localizedDescription
-            } else {
-                total = videos.count
-            }
-        }
-
-        isLoading = false
-        isLoadingMore = false
-    }
-
-    private func video(_ dto: SpaceArchiveDTO) -> VideoCard {
-        VideoCard(id: dto.bvid ?? "av\(dto.aid ?? 0)",
-                  bvid: dto.bvid,
-                  aid: dto.aid,
-                  title: dto.title ?? "",
-                  cover: ImageURL.fix(dto.pic),
-                  duration: dto.duration ?? 0,
-                  upName: upName,
-                  upMid: mid,
-                  views: dto.stat?.view ?? 0,
-                  danmaku: dto.stat?.danmaku ?? 0,
-                  pubdate: dto.pubdate ?? 0)
+        .task { await vm.load(reset: true) }
     }
 }
 
@@ -892,31 +727,35 @@ struct SpaceUserListSheet: View {
     /// 关闭按钮的回调：列表在独立窗口里展示，由窗口控制器负责关窗。
     let onClose: () -> Void
 
-    @State private var users: [SpaceUser] = []
-    @State private var total = 0
-    @State private var page = 1
-    @State private var isLoading = false
-    @State private var isLoadingMore = false
-    @State private var hasMore = true
-    @State private var errorMessage: String?
+    /// 数据与操作都在 ViewModel 里，视图只做渲染与转发。
+    @StateObject private var vm: SpaceUserListViewModel
     /// 列表搜索关键词，仅过滤已加载的用户。
     @State private var keyword = ""
-
-    /// 管理模式：批量取关 / 批量分配分组。
-    @State private var managing = false
-    @State private var selectedIDs: Set<Int> = []
-    @State private var tags: [FollowingTag] = []
     @State private var showTagPicker = false
-    @State private var isSubmitting = false
-    /// 当前选中的关注分组，nil 表示「全部关注」。
-    @State private var selectedTagID: Int?
-    /// 全部关注的分组人数，切换分组后仍能在左侧显示。
-    @State private var allTotal = 0
 
-    /// 只有自己账号的关注列表才允许管理（别人的关注列表不能改）。
-    private var canManage: Bool {
-        kind == .following && BiliClient.shared.isLoggedIn && mid == app.user?.mid
+    init(mid: Int, upName: String, kind: Binding<SpaceUserListKind>,
+         onClose: @escaping () -> Void) {
+        self.mid = mid
+        self.upName = upName
+        self._kind = kind
+        self.onClose = onClose
+        _vm = StateObject(wrappedValue: SpaceUserListViewModel(mid: mid))
     }
+
+    // 数据状态的同名只读投影，渲染代码保持原样。
+    private var users: [SpaceUser] { vm.users }
+    private var total: Int { vm.total }
+    private var isLoading: Bool { vm.isLoading }
+    private var isLoadingMore: Bool { vm.isLoadingMore }
+    private var hasMore: Bool { vm.hasMore }
+    private var errorMessage: String? { vm.errorMessage }
+    private var managing: Bool { vm.managing }
+    private var selectedIDs: Set<Int> { vm.selectedIDs }
+    private var tags: [FollowingTag] { vm.tags }
+    private var isSubmitting: Bool { vm.isSubmitting }
+    private var selectedTagID: Int? { vm.selectedTagID }
+    private var allTotal: Int { vm.allTotal }
+    private var canManage: Bool { vm.canManage }
 
     private var allSelected: Bool {
         !filteredUsers.isEmpty && filteredUsers.allSatisfy { selectedIDs.contains($0.id) }
@@ -954,9 +793,7 @@ struct SpaceUserListSheet: View {
                 }
                 if canManage {
                     Button {
-                        managing.toggle()
-                        selectedIDs = []
-                        if managing { Task { tags = (try? await BiliAPI.followingTags()) ?? [] } }
+                        vm.toggleManaging()
                     } label: {
                         Text(managing ? "完成" : "管理")
                             .font(.ui(12, weight: .medium))
@@ -1002,20 +839,19 @@ struct SpaceUserListSheet: View {
         }
         .background(Palette.bg)
         .task {
-            await loadTags()
-            await load(reset: true)
+            vm.app = app
+            vm.kind = kind
+            await vm.loadTags()
+            await vm.load(reset: true)
         }
         // 粉丝 / 关注之间切换：清掉上一份列表的筛选与管理状态后重新加载。
-        .onChange(of: kind) { _, _ in
-            managing = false
-            selectedIDs = []
+        .onChange(of: kind) { _, newKind in
+            vm.kind = newKind
+            vm.resetForKindChange()
             keyword = ""
-            selectedTagID = nil
-            tags = []
-            allTotal = 0
             Task {
-                await loadTags()
-                await load(reset: true)
+                await vm.loadTags()
+                await vm.load(reset: true)
             }
         }
     }
@@ -1066,10 +902,7 @@ struct SpaceUserListSheet: View {
     private func groupRow(title: String, count: Int, icon: String, tagID: Int?) -> some View {
         let selected = selectedTagID == tagID
         return Button {
-            guard selectedTagID != tagID else { return }
-            selectedTagID = tagID
-            selectedIDs = []
-            Task { await load(reset: true) }
+            Task { await vm.selectTag(tagID) }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon)
@@ -1103,9 +936,9 @@ struct SpaceUserListSheet: View {
             HStack(spacing: 10) {
                 Button(allSelected ? "取消全选" : "全选") {
                     if allSelected {
-                        selectedIDs.removeAll()
+                        vm.selectedIDs.removeAll()
                     } else {
-                        selectedIDs.formUnion(filteredUsers.map(\.id))
+                        vm.selectedIDs.formUnion(filteredUsers.map(\.id))
                     }
                 }
                 .buttonStyle(.plain)
@@ -1140,7 +973,7 @@ struct SpaceUserListSheet: View {
                 }
 
                 Button {
-                    Task { await batchUnfollow() }
+                    Task { await vm.batchUnfollow() }
                 } label: {
                     Text("取消关注")
                         .font(.ui(12))
@@ -1179,7 +1012,7 @@ struct SpaceUserListSheet: View {
                         ForEach(selectable) { tag in
                             Button {
                                 showTagPicker = false
-                                Task { await batchMove(to: tag) }
+                                Task { await vm.batchMove(to: tag) }
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(tag.displayName)
@@ -1205,90 +1038,6 @@ struct SpaceUserListSheet: View {
         .frame(width: 200)
     }
 
-    /// 加载关注分组（仅自己的关注列表需要）。
-    private func loadTags() async {
-        guard canManage, tags.isEmpty else { return }
-        tags = (try? await BiliAPI.followingTags()) ?? []
-    }
-
-    /// 批量取消关注：逐个调用取关接口，成功后从列表移除。
-    private func batchUnfollow() async {
-        let targets = Array(selectedIDs)
-        guard !targets.isEmpty, !isSubmitting else { return }
-        isSubmitting = true
-        var succeeded = 0
-        for id in targets {
-            if let code = try? await BiliAPI.modifyRelation(mid: id, follow: false), code == 0 {
-                succeeded += 1
-            }
-        }
-        users.removeAll { selectedIDs.contains($0.id) }
-        total = max(0, total - succeeded)
-        allTotal = max(0, allTotal - succeeded)
-        selectedIDs = []
-        isSubmitting = false
-        // 分组人数随取关变化，重新拉一次分组列表。
-        tags = (try? await BiliAPI.followingTags()) ?? tags
-        app.showToast("已取消关注 \(succeeded) 位 UP 主")
-    }
-
-    /// 批量分配分组：先查出每人当前所在分组，再按「原分组 → 目标分组」批量移动。
-    /// 直接传一堆无关分组 id 会被服务端判为参数错误（-400），已经在该分组的人也会失败。
-    private func batchMove(to tag: FollowingTag) async {
-        let targets = Array(selectedIDs)
-        guard !targets.isEmpty, !isSubmitting else { return }
-        isSubmitting = true
-
-        var currentTags: [Int: [Int]] = [:]
-        await withTaskGroup(of: (Int, [Int]).self) { group in
-            for id in targets {
-                group.addTask {
-                    let before = (try? await BiliAPI.relationDetail(mid: id))?.tagIDs ?? [-10]
-                    return (id, before)
-                }
-            }
-            for await (id, before) in group {
-                currentTags[id] = before
-            }
-        }
-
-        // 按原分组归类，已在目标分组的人跳过。
-        var batches: [String: [Int]] = [:]
-        var skipped = 0
-        for id in targets {
-            let before = currentTags[id] ?? [-10]
-            guard !before.contains(tag.id) else {
-                skipped += 1
-                continue
-            }
-            let key = before.sorted().map(String.init).joined(separator: ",")
-            batches[key, default: []].append(id)
-        }
-
-        var failed = 0
-        for (key, ids) in batches {
-            let before = key.split(separator: ",").compactMap { Int($0) }
-            let code = try? await BiliAPI.moveUsersToTags(fids: ids,
-                                                         beforeTagids: before,
-                                                         afterTagids: [tag.id])
-            if code != 0 { failed += ids.count }
-        }
-
-        isSubmitting = false
-        selectedIDs = []
-        // 分组人数变化，刷新左侧导航的计数。
-        tags = (try? await BiliAPI.followingTags()) ?? tags
-
-        let moved = targets.count - skipped - failed
-        if failed > 0 {
-            app.showToast("\(failed) 位 UP 主分组设置失败")
-        } else if skipped > 0, moved == 0 {
-            app.showToast("选中的 UP 主已在「\(tag.displayName)」中")
-        } else {
-            app.showToast("已把 \(moved) 位 UP 主移动到「\(tag.displayName)」")
-        }
-    }
-
     @ViewBuilder
     private var content: some View {
         if isLoading && users.isEmpty {
@@ -1304,7 +1053,7 @@ struct SpaceUserListSheet: View {
                     .foregroundStyle(Palette.text3)
                     .multilineTextAlignment(.center)
                 Button("重试") {
-                    Task { await load(reset: true) }
+                    Task { await vm.load(reset: true) }
                 }
                 .buttonStyle(.borderless)
             }
@@ -1325,7 +1074,7 @@ struct SpaceUserListSheet: View {
                     .foregroundStyle(Palette.text3)
                 if hasMore {
                     Button("继续加载更多") {
-                        Task { await load(reset: false) }
+                        Task { await vm.load(reset: false) }
                     }
                     .font(.ui(12))
                     .buttonStyle(.borderless)
@@ -1347,7 +1096,7 @@ struct SpaceUserListSheet: View {
                 } else if hasMore {
                     Color.clear
                         .frame(height: 2)
-                        .onAppear { Task { await load(reset: false) } }
+                        .onAppear { Task { await vm.load(reset: false) } }
                 } else if !keyword.isEmpty {
                     Text("以上为全部 \(users.count) 位用户的搜索结果")
                         .font(.ui(11))
@@ -1398,13 +1147,15 @@ struct SpaceUserListSheet: View {
         return Button {
             if managing {
                 if checked {
-                    selectedIDs.remove(user.id)
+                    vm.selectedIDs.remove(user.id)
                 } else {
-                    selectedIDs.insert(user.id)
+                    vm.selectedIDs.insert(user.id)
                 }
             } else {
                 // 在主窗口打开该 UP 的空间，列表窗口保持不动，方便继续查看其他人。
                 app.navigate(.space(user.id))
+                // 列表窗口是独立窗口，跳转后把主窗口提到最前，否则跳转结果会被挡住。
+                AppDelegate.shared?.bringMainWindowToFront()
             }
         } label: {
             HStack(alignment: .top, spacing: 10) {
@@ -1446,78 +1197,5 @@ struct SpaceUserListSheet: View {
         }
         .buttonStyle(.plain)
         .help(managing ? "点击选中 / 取消选中" : user.name)
-    }
-
-    private func load(reset: Bool) async {
-        if reset {
-            isLoading = true
-            errorMessage = nil
-            page = 1
-            users = []
-            hasMore = true
-            selectedIDs = []
-        } else {
-            guard !isLoadingMore, hasMore else { return }
-            isLoadingMore = true
-        }
-
-        do {
-            let data: SpaceUserListData
-            switch kind {
-            case .fans:
-                data = try await BiliAPI.spaceFans(mid: mid, page: page)
-            case .following:
-                data = try await BiliAPI.spaceFollowings(mid: mid, page: page, tagID: selectedTagID)
-            }
-            let incoming = (data.list ?? []).compactMap { dto -> SpaceUser? in
-                guard let id = dto.mid else { return nil }
-                return SpaceUser(id: id,
-                                 name: dto.uname ?? "",
-                                 face: dto.face ?? "",
-                                 sign: dto.sign ?? "")
-            }
-            if reset {
-                users = incoming
-                total = data.count ?? data.total ?? incoming.count
-                page = 2
-            } else {
-                users += incoming
-                total = data.count ?? data.total ?? total
-                page += 1
-            }
-            // 「全部关注」的人数用于左侧分组导航，切换分组后不会被覆盖。
-            if selectedTagID == nil {
-                allTotal = total
-            }
-            // 接口未返回总数时，本页满 30 条才认为还有下一页。
-            if let count = data.count ?? data.total {
-                hasMore = users.count < count
-            } else {
-                hasMore = incoming.count >= 30
-            }
-        } catch {
-            if reset {
-                errorMessage = message(for: error)
-            } else {
-                hasMore = false
-            }
-        }
-
-        isLoading = false
-        isLoadingMore = false
-    }
-
-    private func message(for error: Error) -> String {
-        let text = error.localizedDescription
-        if text.contains("412") || text.contains("风控") || text.contains("-352") {
-            return "接口触发风控，请稍后重试"
-        }
-        if text.contains("-101") || text.contains("未登录") {
-            return "登录后才能查看列表"
-        }
-        if kind == .following {
-            return "无法获取关注列表，对方可能已设置隐私"
-        }
-        return "加载失败：\(text)"
     }
 }

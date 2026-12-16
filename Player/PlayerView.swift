@@ -3,59 +3,59 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct PlayerView: View {
-    @EnvironmentObject private var app: AppState
+    @EnvironmentObject var app: AppState
     @ObservedObject var viewModel: PlayerViewModel
-    @ObservedObject private var recorder = LiveRecorder.shared
+    @ObservedObject var recorder = LiveRecorder.shared
 
-    @State private var isHovering = false
-    @State private var showFullDescription = false
-    @State private var downloadNotice: String?
+    @State var isHovering = false
+    @State var showFullDescription = false
+    @State var downloadNotice: String?
     /// 视频播放时是否隐藏下方详情，仅保留播放区域。
-    @State private var isDetailHidden = false
+    @State var isDetailHidden = false
     /// 详情区当前滚动距离，用于收起播放区域。
-    @State private var detailScrollOffset: CGFloat = 0
+    @State var detailScrollOffset: CGFloat = 0
     /// 点「返回顶部」时自增，触发详情区回到顶部。
-    @State private var scrollToTopToken = 0
+    @State var scrollToTopToken = 0
     /// 评论 / 回复输入框内容。
-    @State private var commentDraft = ""
+    @State var commentDraft = ""
     /// 正在回复的评论 rpid，nil 表示未展开回复框。
-    @State private var replyTargetID: Int?
-    @State private var replyDraft = ""
+    @State var replyTargetID: Int?
+    @State var replyDraft = ""
     /// 已展开楼中楼的根评论 rpid。
-    @State private var expandedThreads: Set<Int> = []
+    @State var expandedThreads: Set<Int> = []
     /// 直播弹幕输入框。
-    @State private var danmakuDraft = ""
+    @State var danmakuDraft = ""
     /// 评论图片 / 表情的原图查看。
-    @State private var imageViewer: ImageViewerPayload?
+    @State var imageViewer: ImageViewerPayload?
     /// 正在展开查看内容的醒目留言 id，nil 表示全部收起只显示头像。
-    @State private var expandedSuperChatID: Int?
+    @State var expandedSuperChatID: Int?
     /// 醒目留言的删除管理模式与已选中的 id。
-    @State private var superChatManaging = false
-    @State private var selectedSuperChatIDs: Set<Int> = []
+    @State var superChatManaging = false
+    @State var selectedSuperChatIDs: Set<Int> = []
     /// 播放区完全收起后，右下角悬浮小窗的中心与尺寸（可手动拖动、缩放）。
-    @State private var miniPlayerCenter: CGPoint?
-    @State private var miniPlayerSize = CGSize(width: 320, height: 180)
-    @State private var miniCenterAtDragStart: CGPoint?
-    @State private var miniSizeAtDragStart: CGSize?
+    @State var miniPlayerCenter: CGPoint?
+    @State var miniPlayerSize = CGSize(width: 320, height: 180)
+    @State var miniCenterAtDragStart: CGPoint?
+    @State var miniSizeAtDragStart: CGSize?
     /// 收藏夹选择弹窗是否展开。
-    @State private var showFavoritePicker = false
+    @State var showFavoritePicker = false
 
     /// 滚过这段距离后播放区域完全收起。
-    private static let collapseDistance: CGFloat = 360
+    static let collapseDistance: CGFloat = 360
 
-    private var controlsVisible: Bool {
+    var controlsVisible: Bool {
         // 仅声音模式改用播放区下方的常驻控制栏，画面内不再叠加控制层。
         if viewModel.isLive, viewModel.isAudioOnly { return false }
         return isHovering || !viewModel.isPlaying || viewModel.isLoading
     }
 
     /// 仅声音模式下常驻控制栏的高度。
-    private static let audioBarHeight: CGFloat = 42
+    static let audioBarHeight: CGFloat = 42
 
     /// 直播弹幕侧栏宽度（右侧显示时）。
-    private static let chatPanelWidth: CGFloat = 320
+    static let chatPanelWidth: CGFloat = 320
     /// 相关推荐侧栏宽度。
-    private static let relatedPaneWidth: CGFloat = 300
+    static let relatedPaneWidth: CGFloat = 300
 
     var body: some View {
         GeometryReader { proxy in
@@ -165,7 +165,7 @@ struct PlayerView: View {
 
     // MARK: - 播放区
 
-    private func playerArea(collapse: CGFloat) -> some View {
+    func playerArea(collapse: CGFloat) -> some View {
         ZStack {
             Color.black
 
@@ -312,7 +312,7 @@ struct PlayerView: View {
     }
 
     /// 播放区底部的磨砂渐变，让画面与下方详情区之间平滑过渡。
-    private var boundaryFade: some View {
+    var boundaryFade: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             ZStack(alignment: .bottom) {
@@ -331,7 +331,7 @@ struct PlayerView: View {
     }
 
     /// 直播「仅播放声音」时的占位画面：只保留封面与提示，不渲染视频。
-    private var audioOnlyPlaceholder: some View {
+    var audioOnlyPlaceholder: some View {
         ZStack {
             Color.black
             if !viewModel.cover.isEmpty {
@@ -356,7 +356,7 @@ struct PlayerView: View {
     }
 
     /// 仅声音模式下常驻的控制栏：放在播放区与弹幕区之间，不占用画面，随时可操作。
-    private var audioOnlyControlBar: some View {
+    var audioOnlyControlBar: some View {
         controls
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
@@ -373,7 +373,7 @@ struct PlayerView: View {
     // MARK: - 悬浮小窗（播放区完全收起时）
 
     /// 向上滚动到播放区完全消失后，在右下角继续播放视频：可拖动移动、拖右下角缩放。
-    private func miniPlayer(in container: CGSize) -> some View {
+    func miniPlayer(in container: CGSize) -> some View {
         let size = clampedMiniSize(miniPlayerSize, in: container)
         let center = clampedMiniCenter(miniPlayerCenter ?? defaultMiniCenter(size: size, in: container),
                                        size: size,
@@ -414,7 +414,7 @@ struct PlayerView: View {
         .position(center)
     }
 
-    private var miniTitleBar: some View {
+    var miniTitleBar: some View {
         HStack(spacing: 6) {
             Text(viewModel.title)
                 .font(.ui(11, weight: .medium))
@@ -443,10 +443,11 @@ struct PlayerView: View {
     }
 
     /// 右下角缩放柄：拖动时保持 16:9。
-    private func miniResizeHandle(size: CGSize, container: CGSize) -> some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.ui(9, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.75))
+    ///
+    /// 右上角已有「恢复播放窗口」按钮，图标相同会让人误以为有两个返回键，
+    /// 因此这里不再画图标，只保留一小块不可见的拖动热区。
+    func miniResizeHandle(size: CGSize, container: CGSize) -> some View {
+        Color.clear
             .frame(width: 22, height: 22)
             .contentShape(Rectangle())
             .highPriorityGesture(
@@ -463,18 +464,18 @@ struct PlayerView: View {
             .padding(2)
     }
 
-    private func clampedMiniSize(_ size: CGSize, in container: CGSize) -> CGSize {
+    func clampedMiniSize(_ size: CGSize, in container: CGSize) -> CGSize {
         let maxWidth = max(220, min(container.width * 0.55, 640))
         let width = min(max(size.width, 220), maxWidth)
         return CGSize(width: width, height: (width * 9 / 16).rounded())
     }
 
-    private func defaultMiniCenter(size: CGSize, in container: CGSize) -> CGPoint {
+    func defaultMiniCenter(size: CGSize, in container: CGSize) -> CGPoint {
         CGPoint(x: container.width - size.width / 2 - 20,
                 y: container.height - size.height / 2 - 20)
     }
 
-    private func clampedMiniCenter(_ center: CGPoint, size: CGSize, in container: CGSize) -> CGPoint {
+    func clampedMiniCenter(_ center: CGPoint, size: CGSize, in container: CGSize) -> CGPoint {
         let margin: CGFloat = 8
         let minX = size.width / 2 + margin
         let maxX = max(minX, container.width - size.width / 2 - margin)
@@ -484,7 +485,7 @@ struct PlayerView: View {
                        y: min(max(center.y, minY), maxY))
     }
 
-    private var controlOverlay: some View {
+    var controlOverlay: some View {
         VStack(spacing: 0) {
             LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 64)
@@ -556,7 +557,7 @@ struct PlayerView: View {
         }
     }
 
-    private var controls: some View {
+    var controls: some View {
         HStack(spacing: 12) {
             // 仅声音模式下画面被占位图替换，主播头像在此栏常驻。
             if viewModel.isLive, viewModel.isAudioOnly, let mid = viewModel.upMid {
@@ -762,11 +763,11 @@ struct PlayerView: View {
         }
     }
 
-    private var qualityTitle: String {
+    var qualityTitle: String {
         viewModel.qualities.first(where: { $0.id == viewModel.selectedQuality })?.title ?? "清晰度"
     }
 
-    private func speedMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+    func speedMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Menu {
             ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
                 Button {
@@ -784,7 +785,7 @@ struct PlayerView: View {
     }
 
     /// 章节（分段）菜单：列出 UP 主划分的时间点，点击跳转。
-    private var chapterMenu: some View {
+    var chapterMenu: some View {
         Menu {
             ForEach(viewModel.chapters) { chapter in
                 Button {
@@ -806,7 +807,7 @@ struct PlayerView: View {
         .help("视频章节")
     }
 
-    private func qualityMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+    func qualityMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Menu {
             if viewModel.qualities.isEmpty {
                 Text("暂无可用清晰度")
@@ -829,13 +830,13 @@ struct PlayerView: View {
 
     // MARK: - 下载
 
-    private var downloadQualities: [QualityOption] {
+    var downloadQualities: [QualityOption] {
         viewModel.qualities.isEmpty
             ? [QualityOption(id: viewModel.selectedQuality, title: qualityTitle)]
             : viewModel.qualities
     }
 
-    private func downloadMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+    func downloadMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Menu {
             ForEach(downloadQualities) { quality in
                 Button {
@@ -853,7 +854,7 @@ struct PlayerView: View {
         .help("下载视频")
     }
 
-    private func startDownload(_ quality: QualityOption) {
+    func startDownload(_ quality: QualityOption) {
         guard let source = viewModel.downloadSource else {
             showDownloadNotice("暂无可下载的视频信息")
             return
@@ -865,7 +866,7 @@ struct PlayerView: View {
         showDownloadNotice("已开始下载：\(quality.title)")
     }
 
-    private func showDownloadNotice(_ text: String) {
+    func showDownloadNotice(_ text: String) {
         downloadNotice = text
         Task {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
@@ -873,1346 +874,12 @@ struct PlayerView: View {
         }
     }
 
-    // MARK: - 直播弹幕列表
 
-    private var liveChatPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("弹幕")
-                    .font(.ui(13, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                Text("\(viewModel.liveMessages.count)")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-                Spacer()
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(danmakuStatusColor)
-                        .frame(width: 6, height: 6)
-                    Text(danmakuStatusLabel)
-                        .font(.ui(11))
-                        .foregroundStyle(Palette.text3)
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
 
-            Rectangle()
-                .fill(Palette.line)
-                .frame(height: 1)
-
-            // 醒目留言区域常驻显示，即使本场还没有也能看到入口。
-            superChatSection
-            Rectangle()
-                .fill(Palette.line)
-                .frame(height: 1)
-
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 7) {
-                        if viewModel.liveMessages.isEmpty {
-                            Text(danmakuStatusHint)
-                                .font(.ui(12))
-                                .foregroundStyle(Palette.text3)
-                                .padding(.top, 8)
-                        } else {
-                            ForEach(viewModel.liveMessages) { message in
-                                liveMessageText(message)
-                                    .font(.ui(12))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id(message.id)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                }
-                .onChange(of: viewModel.liveMessages.last?.id) { _, id in
-                    guard let id else { return }
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo(id, anchor: .bottom)
-                    }
-                }
-            }
-
-            if !viewModel.isRecordingPlayback, BiliClient.shared.isLoggedIn {
-                Rectangle()
-                    .fill(Palette.line)
-                    .frame(height: 1)
-                danmakuComposer
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.bg)
-    }
-
-    /// 醒目留言区域：默认只显示发送者头像，点击头像展开该条留言，节省空间。
-    private var superChatSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "bolt.fill")
-                    .font(.ui(10, weight: .semibold))
-                    .foregroundStyle(Palette.pink)
-                Text("醒目留言")
-                    .font(.ui(12, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                Text("\(viewModel.liveSuperChats.count)")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-                Spacer()
-                if !viewModel.liveSuperChats.isEmpty {
-                    superChatManageButtons
-                }
-            }
-
-            if viewModel.liveSuperChats.isEmpty {
-                Text("暂无醒目留言（服务端只返回仍在展示期内的留言）")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(viewModel.liveSuperChats.reversed()) { message in
-                            superChatAvatar(message)
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.trailing, 4)
-                }
-
-                if !superChatManaging,
-                   let message = viewModel.liveSuperChats.first(where: { $0.id == expandedSuperChatID }) {
-                    expandedSuperChatCard(message)
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    /// 管理醒目留言：进入多选、全选/取消全选、删除选中项。
-    @ViewBuilder
-    private var superChatManageButtons: some View {
-        if superChatManaging {
-            Button(selectedSuperChatIDs.count == viewModel.liveSuperChats.count ? "取消全选" : "全选") {
-                if selectedSuperChatIDs.count == viewModel.liveSuperChats.count {
-                    selectedSuperChatIDs = []
-                } else {
-                    selectedSuperChatIDs = Set(viewModel.liveSuperChats.map(\.id))
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.ui(11))
-            .foregroundStyle(Palette.text2)
-
-            Button("删除") {
-                viewModel.removeSuperChats(selectedSuperChatIDs)
-                selectedSuperChatIDs = []
-                expandedSuperChatID = nil
-                if viewModel.liveSuperChats.isEmpty { superChatManaging = false }
-            }
-            .buttonStyle(.plain)
-            .font(.ui(11, weight: .medium))
-            .foregroundStyle(selectedSuperChatIDs.isEmpty ? Palette.text3 : Palette.pink)
-            .disabled(selectedSuperChatIDs.isEmpty)
-
-            Button("完成") {
-                superChatManaging = false
-                selectedSuperChatIDs = []
-            }
-            .buttonStyle(.plain)
-            .font(.ui(11))
-            .foregroundStyle(Palette.text2)
-        } else {
-            Button("管理") {
-                superChatManaging = true
-                expandedSuperChatID = nil
-            }
-            .buttonStyle(.plain)
-            .font(.ui(11))
-            .foregroundStyle(Palette.text2)
-        }
-    }
-
-    /// 只显示发送者头像；普通模式下点击展开内容，管理模式下点击切换选中。
-    private func superChatAvatar(_ message: LiveSuperChat) -> some View {
-        let expanded = expandedSuperChatID == message.id
-        let selected = selectedSuperChatIDs.contains(message.id)
-        return Button {
-            if superChatManaging {
-                if selected {
-                    selectedSuperChatIDs.remove(message.id)
-                } else {
-                    selectedSuperChatIDs.insert(message.id)
-                }
-            } else {
-                expandedSuperChatID = expanded ? nil : message.id
-            }
-        } label: {
-            RemoteImage(url: ImageURL.fix(message.face), contentMode: .fill)
-                .frame(width: 30, height: 30)
-                .clipShape(Circle())
-                .overlay {
-                    Circle()
-                        .stroke(superChatManaging
-                                    ? (selected ? Palette.pink : Color.white.opacity(0.22))
-                                    : (expanded ? Palette.pink : Color.white.opacity(0.22)),
-                                lineWidth: (superChatManaging ? selected : expanded) ? 2 : 1)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if superChatManaging {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.ui(11))
-                            .foregroundStyle(selected ? Palette.pink : .white.opacity(0.75))
-                            .background(Circle().fill(Color.black.opacity(0.55)))
-                    }
-                }
-                .opacity(superChatManaging && !selected ? 0.5 : 1)
-                .scaleEffect(!superChatManaging && expanded ? 1.08 : 1)
-        }
-        .buttonStyle(.plain)
-        .help(superChatManaging
-              ? (selected ? "取消选择" : "选择该醒目留言")
-              : "\(message.nickname) ¥\(message.price)，点击查看内容")
-    }
-
-    /// 展开后的留言内容，文字颜色按背景亮度选择，保证可读。
-    private func expandedSuperChatCard(_ message: LiveSuperChat) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(message.nickname)
-                    .font(.ui(11, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text("¥\(message.price)")
-                    .font(.ui(11, weight: .bold))
-            }
-            Text(message.text)
-                .font(.ui(12))
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.leading)
-                .textSelection(.enabled)
-        }
-        .foregroundStyle(superChatTextColor(message))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(superChatColor(message.background, fallback: 0x2A60B2))
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-    }
-
-    /// 接口给的配色是 #RRGGBB，解析失败时退回默认值。
-    private func superChatColor(_ raw: String, fallback: UInt32) -> Color {
-        Color(hex: superChatHex(raw) ?? fallback)
-    }
-
-    /// 文字色按背景亮度决定：浅色背景用深色字，深色背景用白色字。
-    ///
-    /// 接口返回的文字色多数是浅青色，直接画在浅色卡片上几乎看不清，
-    /// 因此这里不再采用，统一按背景亮度推导，保证对比度。
-    private func superChatTextColor(_ message: LiveSuperChat) -> Color {
-        guard let bg = superChatHex(message.background) else { return .white }
-        let r = Double((bg >> 16) & 0xFF)
-        let g = Double((bg >> 8) & 0xFF)
-        let b = Double(bg & 0xFF)
-        let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-        return luminance > 0.6 ? Color(hex: 0x1F2329) : .white
-    }
-
-    private func superChatHex(_ raw: String) -> UInt32? {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("#") { text.removeFirst() }
-        guard text.count == 6 else { return nil }
-        return UInt32(text, radix: 16)
-    }
-
-    /// 直播弹幕输入区，右侧可切换佩戴的粉丝勋章。
-    private var danmakuComposer: some View {
-        HStack(spacing: 8) {
-            TextField("发送弹幕…", text: $danmakuDraft)
-                .textFieldStyle(.plain)
-                .font(.ui(12))
-                .foregroundStyle(Palette.text1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Palette.bgThin)
-                .clipShape(Capsule())
-                .onSubmit { submitDanmaku() }
-
-            medalButton
-
-            Button {
-                submitDanmaku()
-            } label: {
-                Text(viewModel.isSendingDanmaku ? "发送中" : "发送")
-                    .font(.ui(11, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(canSendDanmaku ? Palette.pink : Palette.text3.opacity(0.4))
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSendDanmaku)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-
-    private var canSendDanmaku: Bool {
-        !viewModel.isSendingDanmaku
-            && !danmakuDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    /// 粉丝勋章切换菜单：点击即佩戴，也可摘下。
-    private var medalButton: some View {
-        Menu {
-            if viewModel.liveMedals.isEmpty {
-                Text("暂无粉丝勋章")
-            } else {
-                ForEach(viewModel.liveMedals) { medal in
-                    Button {
-                        wearMedal(medal.id)
-                    } label: {
-                        Text("\(viewModel.wornMedalID == medal.id ? "✓ " : "")\(medal.medal_name ?? "勋章") Lv\(medal.level ?? 0)")
-                    }
-                }
-                Divider()
-                Button("摘下勋章") { wearMedal(0) }
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "medal")
-                Text(wornMedalTitle)
-            }
-            .font(.ui(11))
-            .foregroundStyle(viewModel.wornMedalID == nil ? Palette.text3 : Palette.pink)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(Palette.bgThin)
-            .clipShape(Capsule())
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-    }
-
-    private var wornMedalTitle: String {
-        guard let id = viewModel.wornMedalID else { return "勋章" }
-        return viewModel.liveMedals.first { $0.id == id }?.medal_name ?? "勋章"
-    }
-
-    private func submitDanmaku() {
-        let text = danmakuDraft
-        guard canSendDanmaku else { return }
-        Task {
-            if let error = await viewModel.sendLiveDanmaku(text) {
-                app.showToast(error)
-            } else {
-                danmakuDraft = ""
-            }
-        }
-    }
-
-    private func wearMedal(_ medalID: Int) {
-        Task {
-            if let error = await viewModel.wearLiveMedal(medalID) {
-                app.showToast(error)
-            } else if medalID == 0 {
-                app.showToast("已摘下粉丝勋章")
-            } else {
-                app.showToast("已佩戴粉丝勋章")
-            }
-        }
-    }
-
-    private var danmakuStatusColor: Color {
-        if viewModel.isRecordingPlayback { return Palette.pink }
-        switch viewModel.liveDanmakuStatus {
-        case .connecting: return Palette.text3
-        case .connected: return Palette.pink
-        case .failed: return .orange
-        case .closed: return Palette.text3
-        }
-    }
-
-    private var danmakuStatusLabel: String {
-        if viewModel.isRecordingPlayback { return "弹幕回放" }
-        switch viewModel.liveDanmakuStatus {
-        case .connecting: return "连接中"
-        case .connected: return "已连接"
-        case .failed: return "连接失败"
-        case .closed: return "已断开"
-        }
-    }
-
-    private var danmakuStatusHint: String {
-        if viewModel.isRecordingPlayback { return "录制弹幕会随播放进度同步显示" }
-        switch viewModel.liveDanmakuStatus {
-        case .connecting: return "正在连接弹幕…"
-        case .connected: return "已连接弹幕服务器，等待新弹幕…"
-        case .failed(let reason): return "弹幕连接失败：\(reason)"
-        case .closed: return "弹幕已断开"
-        }
-    }
-
-    /// 昵称 + 完整弹幕内容；昵称用弱化色，正文沿用弹幕颜色。
-    private func liveMessageText(_ message: LiveDanmakuMessage) -> Text {
-        let content = Text(message.text).foregroundStyle(readableColor(message.color))
-        guard !message.nickname.isEmpty else { return content }
-        return Text("\(message.nickname)：").foregroundStyle(Palette.text3) + content
-    }
-
-    /// 弹幕白色文字在浅色背景上不可读，亮色时改用正文色。
-    private func readableColor(_ color: NSColor) -> Color {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return Palette.text1 }
-        let luminance = 0.3 * rgb.redComponent + 0.59 * rgb.greenComponent + 0.11 * rgb.blueComponent
-        return luminance > 0.85 ? Palette.text1 : Color(nsColor: color)
-    }
-
-    // MARK: - 相关推荐
-
-    /// 窗口足够宽时在详情右侧显示相关推荐。
-    private func showsRelatedPane(_ width: CGFloat) -> Bool {
-        !viewModel.isLive && !viewModel.isRecordingPlayback && width >= 760
-    }
-
-    /// 隐藏已反馈过不感兴趣的视频与 UP 主，并排除当前视频。
-    private var visibleRelatedVideos: [VideoCard] {
-        viewModel.relatedVideos.filter {
-            $0.id != viewModel.currentVideoID && !app.isHidden($0)
-        }
-    }
-
-    private var relatedPane: some View {
-        Group {
-            if viewModel.isBangumi {
-                episodePane
-            } else {
-                relatedVideoPane
-            }
-        }
-        .background(Palette.bg)
-    }
-
-    private var relatedVideoPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("相关推荐")
-                    .font(.ui(13, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                Spacer()
-                if viewModel.isLoadingRelated {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-
-            Rectangle()
-                .fill(Palette.line)
-                .frame(height: 1)
-
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if visibleRelatedVideos.isEmpty {
-                        Text(viewModel.isLoadingRelated ? "正在加载相关推荐…" : "暂无相关推荐")
-                            .font(.ui(12))
-                            .foregroundStyle(Palette.text3)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 24)
-                    } else {
-                        ForEach(visibleRelatedVideos) { video in
-                            RelatedVideoRow(video: video) {
-                                // 每次都打开新的播放窗口。
-                                app.play(video: video)
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 6)
-            }
-        }
-    }
-
-    /// 番剧播放窗口：右侧改为选集，替代为空的相关推荐。
-    private var episodePane: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("选集")
-                    .font(.ui(13, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                Text("(\(currentBangumiIndex)/\(viewModel.bangumiEpisodes.count))")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-                Spacer()
-                if viewModel.isLoading {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-
-            Rectangle()
-                .fill(Palette.line)
-                .frame(height: 1)
-
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if viewModel.bangumiEpisodes.isEmpty {
-                        Text(viewModel.isLoading ? "正在加载剧集…" : "暂无剧集")
-                            .font(.ui(12))
-                            .foregroundStyle(Palette.text3)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 24)
-                    } else {
-                        ForEach(Array(viewModel.bangumiEpisodes.enumerated()), id: \.offset) { index, episode in
-                            episodeRow(episode, index: index)
-                        }
-                    }
-                }
-                .padding(.vertical, 6)
-            }
-        }
-    }
-
-    /// 当前剧集在番剧列表中的位置（从 1 开始）。
-    private var currentBangumiIndex: Int {
-        guard let id = viewModel.currentEpisodeID,
-              let index = viewModel.bangumiEpisodes.firstIndex(where: { $0.ep_id == id }) else { return 0 }
-        return index + 1
-    }
-
-    private func episodeRow(_ episode: EpisodeDTO, index: Int) -> some View {
-        let isCurrent = episode.ep_id == viewModel.currentEpisodeID
-        return Button {
-            Task { await viewModel.playEpisode(episode) }
-        } label: {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isCurrent ? Palette.pink : Palette.bgThin)
-                    Text("\(index + 1)")
-                        .font(.ui(10, weight: .semibold))
-                        .foregroundStyle(isCurrent ? .white : Palette.text3)
-                }
-                .frame(width: 24, height: 20)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(episode.title ?? "第 \(index + 1) 集")
-                        .font(.ui(12))
-                        .foregroundStyle(isCurrent ? Palette.pink : Palette.text1)
-                        .lineLimit(1)
-                    if let long = episode.long_title, !long.isEmpty {
-                        Text(long)
-                            .font(.ui(10))
-                            .foregroundStyle(Palette.text3)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                Spacer(minLength: 4)
-                if let duration = episode.duration, duration > 0 {
-                    Text(Fmt.duration(duration))
-                        .font(.ui(10))
-                        .foregroundStyle(Palette.text3)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isCurrent ? Palette.pink.opacity(0.08) : Color.clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - 详情
-
-    private var detailPanel: some View {
-        ScrollViewReader { scrollProxy in
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(viewModel.title)
-                    .font(.ui(20, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                    .textSelection(.enabled)
-
-                HStack(spacing: 16) {
-                    Label("\(Fmt.count(viewModel.views)) 播放", systemImage: "play.rectangle")
-                    Label("\(Fmt.count(viewModel.danmakuCount)) 弹幕", systemImage: "text.bubble")
-                    if viewModel.pubdate > 0 {
-                        Label(Fmt.fullDate(viewModel.pubdate), systemImage: "calendar")
-                    }
-                }
-                .font(.ui(11))
-                .foregroundStyle(Palette.text3)
-
-                if !viewModel.isLive {
-                    HStack(spacing: 10) {
-                        AvatarView(url: ImageURL.thumb(viewModel.upFace, width: 96, height: 96), size: 38)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(viewModel.upName.isEmpty ? "哔哩哔哩" : viewModel.upName)
-                                .font(.ui(13, weight: .medium))
-                                .foregroundStyle(Palette.text1)
-                            if let mid = viewModel.upMid {
-                                Text(verbatim: "UID \(mid)")
-                                    .font(.ui(11))
-                                    .foregroundStyle(Palette.text3)
-                            }
-                            if !viewModel.upLocation.isEmpty {
-                                Text(viewModel.upLocation)
-                                    .font(.ui(11))
-                                    .foregroundStyle(Palette.text3)
-                            }
-                        }
-                        Spacer()
-                        if let mid = viewModel.upMid {
-                            Button {
-                                app.navigate(.space(mid))
-                            } label: {
-                                Text("UP 主空间")
-                                    .font(.ui(12))
-                                    .foregroundStyle(Palette.pink)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 6)
-                                    .background(Palette.pink.opacity(0.1))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if viewModel.pages.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(viewModel.pages.enumerated()), id: \.element.id) { index, page in
-                                Button {
-                                    Task { await viewModel.playPage(index: index) }
-                                } label: {
-                                    Text("P\(index + 1) \(page.part ?? "")")
-                                        .font(.ui(11))
-                                        .foregroundStyle(index == viewModel.currentPageIndex ? Palette.pink : Palette.text2)
-                                        .lineLimit(1)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(index == viewModel.currentPageIndex ? Palette.pink.opacity(0.12) : Palette.bgThin)
-                                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
-                if !viewModel.seasonEpisodes.isEmpty {
-                    seasonSection
-                } else if !viewModel.isLive, !viewModel.isRecordingPlayback {
-                    videoActionsRow
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.bgThin)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
-                if !viewModel.desc.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(viewModel.desc)
-                            .font(.ui(12))
-                            .foregroundStyle(Palette.text2)
-                            .lineSpacing(3)
-                            .lineLimit(showFullDescription ? nil : 4)
-                            .textSelection(.enabled)
-                        Button(showFullDescription ? "收起" : "展开更多") {
-                            showFullDescription.toggle()
-                        }
-                        .font(.ui(11))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Palette.text3)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.bgThin)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
-                if viewModel.isLive {
-                    HStack(spacing: 8) {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                            .foregroundStyle(Palette.pink)
-                        Text("正在直播中，弹幕与评论请在网页端查看")
-                            .font(.ui(12))
-                            .foregroundStyle(Palette.text2)
-                    }
-                    .padding(12)
-                    .background(Palette.bgThin)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                } else {
-                    Divider().overlay(Palette.line)
-                    commentsSection
-                }
-            }
-            .padding(24)
-            .id("detailTop")
-            .background(ScrollOffsetObserver { offset in
-                // 只关心收起播放区所需的距离；超过后不再更新，避免滚动评论时无谓地重绘整个页面。
-                let clamped = min(offset, Self.collapseDistance)
-                if abs(clamped - detailScrollOffset) >= 1 {
-                    detailScrollOffset = clamped
-                }
-            })
-        }
-        .onChange(of: scrollToTopToken) { _, _ in
-            withAnimation(.easeInOut(duration: 0.28)) {
-                scrollProxy.scrollTo("detailTop", anchor: .top)
-            }
-        }
-        }
-        .background(Palette.bg)
-    }
-
-    /// 当前视频在合集中的位置（从 1 开始），不在合集内为 0。
-    private var currentSeasonIndex: Int {
-        guard let aid = viewModel.currentSeasonAid,
-              let index = viewModel.seasonEpisodes.firstIndex(where: { $0.aid == aid }) else { return 0 }
-        return index + 1
-    }
-
-    /// 合集：左侧视频信息与互动按钮，右侧合集内视频列表。
-    private var seasonSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(viewModel.seasonTitle.isEmpty ? "合集" : viewModel.seasonTitle)
-                    .font(.ui(14, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                    .lineLimit(1)
-                Text("(\(currentSeasonIndex)/\(viewModel.seasonEpisodes.count))")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-                Spacer()
-                if viewModel.seasonViews > 0 {
-                    Label("\(Fmt.count(viewModel.seasonViews)) 播放", systemImage: "play.rectangle")
-                        .font(.ui(10))
-                        .foregroundStyle(Palette.text3)
-                }
-            }
-
-            HStack(alignment: .top, spacing: 14) {
-                seasonInfoPane
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Rectangle()
-                    .fill(Palette.line)
-                    .frame(width: 1)
-                    .frame(maxHeight: 250)
-
-                seasonListPane
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(12)
-        .background(Palette.bgThin)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    /// 左半：封面、标题、UP 主、数据与互动按钮。
-    private var seasonInfoPane: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                RemoteImage(url: viewModel.cover)
-                    .frame(width: 120, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(viewModel.title)
-                        .font(.ui(12, weight: .medium))
-                        .foregroundStyle(Palette.text1)
-                        .lineLimit(2)
-                    Text(viewModel.upName)
-                        .font(.ui(11))
-                        .foregroundStyle(Palette.text3)
-                    HStack(spacing: 10) {
-                        statLabel("play.rectangle", Fmt.count(viewModel.views))
-                        statLabel("text.bubble", Fmt.count(viewModel.danmakuCount))
-                        statLabel("hand.thumbsup", Fmt.count(viewModel.likeCount))
-                    }
-                }
-            }
-
-            videoActionsRow
-        }
-    }
-
-    /// 点赞 / 投币 / 收藏 / 转发，合集与非合集视频通用。
-    /// 窗口较窄时退回只显示图标的紧凑样式，避免文字被压成竖排。
-    private var videoActionsRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-            actionButton(icon: viewModel.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                         count: viewModel.likeCount,
-                         active: viewModel.isLiked) {
-                guard requireLogin() else { return }
-                Task { await viewModel.toggleLike() }
-            }
-            actionButton(icon: "bitcoinsign.circle",
-                         count: viewModel.coinCount,
-                         active: viewModel.coinsGiven > 0) {
-                guard requireLogin() else { return }
-                Task { await viewModel.addCoin() }
-            }
-            actionButton(icon: viewModel.isFavorited ? "star.fill" : "star",
-                         count: viewModel.favoriteCount,
-                         active: viewModel.isFavorited) {
-                guard requireLogin() else { return }
-                showFavoritePicker = true
-            }
-            .popover(isPresented: $showFavoritePicker, arrowEdge: .top) {
-                FavoriteFolderPicker(viewModel: viewModel, isPresented: $showFavoritePicker)
-                    .environmentObject(app)
-            }
-            ShareLink(item: viewModel.shareText) {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrowshape.turn.up.right")
-                        .font(.ui(12, weight: .medium))
-                    Text("转发")
-                        .font(.ui(11))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .foregroundStyle(Palette.text2)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Palette.bg)
-                .clipShape(Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .help("转发给朋友")
-
-            feedbackMenu {
-                HStack(spacing: 4) {
-                    Image(systemName: "ellipsis")
-                        .font(.ui(12, weight: .medium))
-                    Text("更多")
-                        .font(.ui(11))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .foregroundStyle(Palette.text2)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Palette.bg)
-                .clipShape(Capsule())
-                .contentShape(Capsule())
-            }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            HStack(spacing: 8) {
-                compactActionButton(icon: viewModel.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                                    active: viewModel.isLiked) {
-                    guard requireLogin() else { return }
-                    Task { await viewModel.toggleLike() }
-                }
-                compactActionButton(icon: "bitcoinsign.circle", active: viewModel.coinsGiven > 0) {
-                    guard requireLogin() else { return }
-                    Task { await viewModel.addCoin() }
-                }
-                compactActionButton(icon: viewModel.isFavorited ? "star.fill" : "star",
-                                    active: viewModel.isFavorited) {
-                    guard requireLogin() else { return }
-                    showFavoritePicker = true
-                }
-                .popover(isPresented: $showFavoritePicker, arrowEdge: .top) {
-                    FavoriteFolderPicker(viewModel: viewModel, isPresented: $showFavoritePicker)
-                        .environmentObject(app)
-                }
-                ShareLink(item: viewModel.shareText) {
-                    compactIcon("arrowshape.turn.up.right", active: false)
-                }
-                .buttonStyle(.plain)
-                .help("转发给朋友")
-
-                feedbackMenu {
-                    compactIcon("ellipsis", active: false)
-                }
-            }
-        }
-    }
-
-    /// 「内容不感兴趣 / 不想看此 UP 主」反馈菜单。
-    private func feedbackMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
-        Menu {
-            Button("内容不感兴趣") { reportFeedback(upOnly: false) }
-            Button("不想看此 UP 主") { reportFeedback(upOnly: true) }
-        } label: {
-            label()
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("减少类似内容的推荐")
-    }
-
-    private func reportFeedback(upOnly: Bool) {
-        guard requireLogin() else { return }
-        guard let aid = viewModel.currentAid else {
-            app.showToast("无法获取该视频信息")
-            return
-        }
-        Task {
-            await app.reportDislike(aid: aid,
-                                    upMid: viewModel.upMid,
-                                    videoID: viewModel.currentVideoID,
-                                    upOnly: upOnly)
-        }
-    }
-
-    private func compactActionButton(icon: String, active: Bool,
-                                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            compactIcon(icon, active: active)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func compactIcon(_ icon: String, active: Bool) -> some View {
-        Image(systemName: icon)
-            .font(.ui(12, weight: .medium))
-            .foregroundStyle(active ? Palette.pink : Palette.text2)
-            .frame(width: 32, height: 26)
-            .background(active ? Palette.pink.opacity(0.12) : Palette.bg)
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-    }
-
-    /// 右半：合集内视频列表。
-    private var seasonListPane: some View {
-        ScrollView {
-            VStack(spacing: 2) {
-                ForEach(Array(viewModel.seasonEpisodes.enumerated()), id: \.offset) { index, episode in
-                    seasonRow(episode, index: index)
-                }
-            }
-        }
-        .frame(maxHeight: 250)
-    }
-
-    private func statLabel(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.ui(9))
-            Text(text)
-                .font(.ui(10))
-        }
-        .foregroundStyle(Palette.text3)
-    }
-
-    private func actionButton(icon: String, count: Int?, active: Bool,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.ui(12, weight: .medium))
-                if let count {
-                    Text(Fmt.count(count))
-                        .font(.ui(11))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            .foregroundStyle(active ? Palette.pink : Palette.text2)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(active ? Palette.pink.opacity(0.12) : Palette.bg)
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func requireLogin() -> Bool {
-        guard BiliClient.shared.isLoggedIn else {
-            app.showLogin = true
-            return false
-        }
-        return true
-    }
-
-    private func seasonRow(_ episode: UgcEpisode, index: Int) -> some View {
-        let isCurrent = episode.aid == viewModel.currentSeasonAid
-        return Button {
-            Task { await viewModel.playSeasonEpisode(episode) }
-        } label: {
-            HStack(spacing: 8) {
-                if isCurrent {
-                    Image(systemName: "waveform")
-                        .font(.ui(10))
-                        .foregroundStyle(Palette.pink)
-                }
-                Text(episode.title ?? episode.arc?.title ?? "第 \(index + 1) 集")
-                    .font(.ui(12, weight: isCurrent ? .medium : .regular))
-                    .foregroundStyle(isCurrent ? Palette.pink : Palette.text2)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(Fmt.duration(episode.arc?.duration ?? episode.page?.duration ?? 0))
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isCurrent ? Palette.pink.opacity(0.1) : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var commentsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("评论")
-                    .font(.ui(15, weight: .semibold))
-                    .foregroundStyle(Palette.text1)
-                Text(Fmt.count(viewModel.repliesCount))
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-                if viewModel.isLoadingComments {
-                    ProgressView().controlSize(.mini)
-                }
-                Spacer()
-                sortChip("最热", sort: 2)
-                sortChip("最新", sort: 0)
-            }
-
-            if BiliClient.shared.isLoggedIn {
-                commentComposer
-            }
-
-            if viewModel.comments.isEmpty {
-                Text(viewModel.isLoadingComments ? "正在加载评论…" : "暂无评论")
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.text3)
-                    .padding(.vertical, 16)
-            } else {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    ForEach(viewModel.comments) { reply in
-                        commentRow(reply, root: reply.rpid, isChild: false)
-                    }
-                }
-            }
-        }
-    }
-
-    /// 评论输入框：登录后可直接发表评论。
-    private var commentComposer: some View {
-        HStack(alignment: .top, spacing: 8) {
-            AvatarView(url: ImageURL.thumb(app.user?.face, width: 64, height: 64), size: 28)
-            VStack(alignment: .leading, spacing: 6) {
-                TextField("发一条友善的评论", text: $commentDraft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.text1)
-                    .lineLimit(1...4)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Palette.bgThin)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                HStack(spacing: 8) {
-                    Spacer()
-                    Button {
-                        submitComment()
-                    } label: {
-                        Text(viewModel.isPostingComment ? "发布中…" : "发布")
-                            .font(.ui(12, weight: .medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                            .background(canSubmitComment ? Palette.pink : Palette.text3.opacity(0.4))
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmitComment)
-                }
-            }
-        }
-    }
-
-    private var canSubmitComment: Bool {
-        !viewModel.isPostingComment
-            && !commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    /// 评论排序切换按钮。
-    private func sortChip(_ title: String, sort: Int) -> some View {
-        Button {
-            Task { await viewModel.setCommentSort(sort) }
-        } label: {
-            Text(title)
-                .font(.ui(11, weight: viewModel.commentSort == sort ? .semibold : .regular))
-                .foregroundStyle(viewModel.commentSort == sort ? Palette.text1 : Palette.text3)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 单条评论 / 回复。`isChild` 为真时是楼中楼里的一层。
-    /// 楼中楼会递归渲染自身，用 AnyView 打断不透明返回类型的递归推导。
-    private func commentRow(_ reply: Reply, root: Int?, isChild: Bool) -> AnyView {
-        AnyView(HStack(alignment: .top, spacing: 10) {
-            AvatarView(url: ImageURL.thumb(reply.member?.avatar, width: 64, height: 64),
-                       size: isChild ? 22 : 30)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Text(reply.member?.uname ?? "")
-                        .font(.ui(12, weight: .medium))
-                        .foregroundStyle(Palette.text2)
-                    Text(Fmt.relativeDate(reply.ctime ?? 0))
-                        .font(.ui(10))
-                        .foregroundStyle(Palette.text3)
-                    if let location = reply.location {
-                        Text(location)
-                            .font(.ui(10))
-                            .foregroundStyle(Palette.text3)
-                    }
-                    if !isChild, viewModel.isMine(reply) {
-                        Text("我")
-                            .font(.ui(9, weight: .semibold))
-                            .foregroundStyle(Palette.pink)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Palette.pink.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 3))
-                    }
-                }
-                CommentMessageText(message: reply.content?.message ?? "",
-                                   emotes: reply.content?.emote ?? [:],
-                                   fontSize: 12,
-                                   atUsers: reply.content?.atUsers ?? [:],
-                                   onOpenUser: { mid in
-                                       app.navigate(.space(mid))
-                                   },
-                                   onSaveEmote: { token, url in
-                                       saveImage(url, suggestedName: ImageSaver.emoteFileName(token))
-                                   })
-
-                if let pictures = reply.content?.pictures, !pictures.isEmpty {
-                    let urls = pictures.compactMap { ImageURL.fix($0.img_src) }.filter { !$0.isEmpty }
-                    if !urls.isEmpty {
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(92), spacing: 6),
-                                                 count: min(3, urls.count)),
-                                  alignment: .leading,
-                                  spacing: 6) {
-                            ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                                RemoteImage(url: ImageURL.thumb(url, width: 240, height: 240))
-                                    .frame(width: 92, height: 92)
-                                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        imageViewer = ImageViewerPayload(images: urls, index: index)
-                                    }
-                                    .contextMenu {
-                                        Button("查看大图") {
-                                            imageViewer = ImageViewerPayload(images: urls, index: index)
-                                        }
-                                        Button("存储图片…") {
-                                            saveImage(url, suggestedName: ImageSaver.fileName(for: url))
-                                        }
-                                    }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-
-                HStack(spacing: 14) {
-                    Button {
-                        Task {
-                            if let error = await viewModel.toggleLike(reply) {
-                                app.showToast(error)
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: reply.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                            Text((reply.like ?? 0) > 0 ? Fmt.count(reply.like ?? 0) : "赞")
-                        }
-                        .font(.ui(10))
-                        .foregroundStyle(reply.isLiked ? Palette.pink : Palette.text3)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        replyTargetID = reply.rpid
-                        replyDraft = ""
-                    } label: {
-                        Text("回复")
-                            .font(.ui(10))
-                            .foregroundStyle(Palette.text3)
-                    }
-                    .buttonStyle(.plain)
-
-                    if viewModel.isMine(reply) {
-                        Button {
-                            deleteComment(reply, root: root)
-                        } label: {
-                            Text("删除")
-                                .font(.ui(10))
-                                .foregroundStyle(Palette.text3)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if !isChild, let count = reply.rcount, count > 0, let rootID = reply.rpid {
-                        Button {
-                            toggleThread(rootID)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text("\(count) 条回复")
-                                Image(systemName: expandedThreads.contains(rootID) ? "chevron.up" : "chevron.down")
-                            }
-                            .font(.ui(10))
-                            .foregroundStyle(Palette.text3)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                if replyTargetID == reply.rpid {
-                    replyComposer(for: reply)
-                }
-
-                if !isChild, let rootID = reply.rpid, expandedThreads.contains(rootID) {
-                    threadReplies(rootID)
-                }
-            }
-            Spacer(minLength: 0)
-        })
-    }
-
-    /// 另存评论图片 / 表情：先下载原图，再弹出保存面板让用户选择存储位置。
-    private func saveImage(_ urlString: String, suggestedName: String) {
-        Task {
-            switch await ImageSaver.save(urlString: urlString, suggestedName: suggestedName) {
-            case .saved:
-                app.showToast("已保存")
-            case .failed:
-                app.showToast("图片保存失败")
-            case .cancelled:
-                break
-            }
-        }
-    }
-
-    /// 楼中楼里的内联回复输入框。
-    private func replyComposer(for reply: Reply) -> some View {
-        HStack(spacing: 6) {
-            TextField("回复 @\(reply.member?.uname ?? "")", text: $replyDraft)
-                .textFieldStyle(.plain)
-                .font(.ui(11))
-                .foregroundStyle(Palette.text1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(Palette.bgThin)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .onSubmit { submitReply(to: reply) }
-            Button {
-                submitReply(to: reply)
-            } label: {
-                Text(viewModel.isPostingComment ? "发送中…" : "发送")
-                    .font(.ui(11, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? Palette.text3.opacity(0.4) : Palette.pink)
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(viewModel.isPostingComment
-                      || replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button {
-                replyTargetID = nil
-                replyDraft = ""
-            } label: {
-                Text("取消")
-                    .font(.ui(11))
-                    .foregroundStyle(Palette.text3)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.top, 2)
-    }
-
-    /// 展开后的回复列表。
-    private func threadReplies(_ root: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if viewModel.loadingThreads.contains(root) {
-                ProgressView().controlSize(.mini)
-            }
-            ForEach(viewModel.replyThreads[root] ?? []) { child in
-                commentRow(child, root: root, isChild: true)
-            }
-        }
-        .padding(.leading, 6)
-        .padding(.top, 2)
-    }
-
-    private func submitComment() {
-        let text = commentDraft
-        Task {
-            if let error = await viewModel.postComment(text) {
-                app.showToast(error)
-            } else {
-                commentDraft = ""
-                app.showToast("评论已发布")
-            }
-        }
-    }
-
-    private func submitReply(to reply: Reply) {
-        let text = replyDraft
-        Task {
-            if let error = await viewModel.reply(to: reply, text: text) {
-                app.showToast(error)
-            } else {
-                replyDraft = ""
-                replyTargetID = nil
-                if let root = reply.root.flatMap({ $0 > 0 ? $0 : nil }) ?? reply.rpid {
-                    expandedThreads.insert(root)
-                }
-                app.showToast("回复已发布")
-            }
-        }
-    }
-
-    private func toggleThread(_ root: Int) {
-        if expandedThreads.contains(root) {
-            expandedThreads.remove(root)
-        } else {
-            expandedThreads.insert(root)
-            Task { await viewModel.loadReplies(root: root) }
-        }
-    }
-
-    private func deleteComment(_ reply: Reply, root: Int?) {
-        Task {
-            if let error = await viewModel.delete(reply, root: root) {
-                app.showToast(error)
-            } else {
-                app.showToast("已删除")
-            }
-        }
-    }
 }
 
 /// 播放页右侧的相关推荐行。
-private struct RelatedVideoRow: View {
+struct RelatedVideoRow: View {
     let video: VideoCard
     let action: () -> Void
 
@@ -2258,7 +925,7 @@ private struct RelatedVideoRow: View {
 }
 
 /// 播放进度条与时间显示：单独观察播放时钟，避免每 30ms 的进度更新带动整个播放页（含评论列表）重绘。
-private struct PlaybackProgressControls: View {
+struct PlaybackProgressControls: View {
     @ObservedObject var viewModel: PlayerViewModel
     @ObservedObject var clock: PlaybackClock
 
@@ -2310,7 +977,7 @@ private struct PlaybackProgressControls: View {
 /// 监听所在 NSScrollView 的滚动距离。
 /// macOS 的 ScrollView 由 NSScrollView 支撑，滚动只改变 clipView 的 bounds，
 /// 内容视图的 GeometryReader 不会收到更新，因此直接观察底层滚动视图。
-private struct ScrollOffsetObserver: NSViewRepresentable {
+struct ScrollOffsetObserver: NSViewRepresentable {
     let onChange: (CGFloat) -> Void
 
     func makeNSView(context: Context) -> NSView {
@@ -2375,7 +1042,7 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
 }
 
 /// 收藏夹选择弹窗：勾选即收藏到对应收藏夹，取消勾选即从该收藏夹移除。
-private struct FavoriteFolderPicker: View {
+struct FavoriteFolderPicker: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject var viewModel: PlayerViewModel
     @Binding var isPresented: Bool
@@ -2432,7 +1099,11 @@ private struct FavoriteFolderPicker: View {
             .padding(.vertical, 9)
         }
         .frame(width: 300)
-        .task { await viewModel.loadFavoriteFolders(userMid: app.user?.mid) }
+        .task {
+            if let error = await viewModel.loadFavoriteFolders(userMid: app.user?.mid) {
+                app.showToast(error)
+            }
+        }
     }
 
     /// 列表高度按收藏夹数量计算，最多显示 8 行。
@@ -2444,7 +1115,11 @@ private struct FavoriteFolderPicker: View {
     private func row(_ folder: FavoriteFolder) -> some View {
         let checked = viewModel.favoritedFolderIDs.contains(folder.id)
         return Button {
-            Task { await viewModel.toggleFavoriteFolder(folder.id) }
+            Task {
+                if let error = await viewModel.toggleFavoriteFolder(folder.id) {
+                    app.showToast(error)
+                }
+            }
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: checked ? "checkmark.square.fill" : "square")

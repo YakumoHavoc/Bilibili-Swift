@@ -470,6 +470,9 @@ final class PlayerViewModel: ObservableObject {
         liveReconnectTask = nil
         liveRoomID = roomID
         liveCacheRoomID = nil
+        upMid = nil
+        upName = ""
+        upFace = ""
         liveStart = Date()
         setCurrentTime(0)
         danmakuItems = []
@@ -519,14 +522,23 @@ final class PlayerViewModel: ObservableObject {
             Task { await BiliAPI.reportLiveEntry(roomID: roomID) }
             // 拉取粉丝勋章列表，供发送弹幕时切换佩戴。
             Task { [weak self] in await self?.loadLiveMedals() }
+            // 主播头像与昵称：播放界面显示小头像，点击可进入主播主页。
+            Task { [weak self] in await self?.loadLiveAnchor(roomID: info.room_id ?? roomID) }
         } catch {
             stop()
             throw error
         }
     }
 
-    private func updateLiveQualities(from data: LivePlayInfoData) {
-        let list = BiliAPI.liveQualities(from: data).map { QualityOption(id: $0.id, title: $0.title) }
+    /// 拉取主播信息，供播放界面展示头像与跳转主页。
+    private func loadLiveAnchor(roomID: Int) async {
+        guard let anchor = try? await BiliAPI.liveAnchor(roomID: roomID) else { return }
+        upName = anchor.name
+        upFace = anchor.face
+        upMid = anchor.mid
+    }
+
+    private func updateLiveQualities(from data: LivePlayInfoData) {        let list = BiliAPI.liveQualities(from: data).map { QualityOption(id: $0.id, title: $0.title) }
         if !list.isEmpty {
             qualities = list
         }

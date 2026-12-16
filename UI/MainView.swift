@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainView: View {
     @EnvironmentObject private var app: AppState
+    @StateObject private var searchPanel = SearchPanelModel()
 
     var body: some View {
         ZStack {
@@ -9,6 +10,7 @@ struct MainView: View {
                 SidebarView()
                 VStack(spacing: 0) {
                     TopBarView()
+                        .environmentObject(searchPanel)
                     Divider().overlay(Palette.line)
                     content
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -33,6 +35,16 @@ struct MainView: View {
                 .allowsHitTesting(false)
             }
         }
+        // 搜索下拉面板渲染在窗口最上层，避免被下方页面内容遮挡。
+        // 面板之外的点击由 SearchClickMonitor 处理：收起面板并取消搜索框聚焦。
+        .overlay(alignment: .topLeading) {
+            if searchPanel.visible {
+                SearchPanelView(model: searchPanel)
+                    .environmentObject(app)
+                    .offset(x: searchPanel.anchor.minX, y: searchPanel.anchor.maxY + 6)
+            }
+        }
+        .coordinateSpace(name: "root")
         .preferredColorScheme(app.themeMode.colorScheme)
         .background(MainWindowBinder())
         .sheet(isPresented: $app.showLogin) {

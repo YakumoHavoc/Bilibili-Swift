@@ -500,6 +500,21 @@ struct PlayerView: View {
                             .background(Color.black.opacity(0.4))
                             .clipShape(Capsule())
 
+                            // 主播小头像：点击进入主播主页。
+                            if let mid = viewModel.upMid {
+                                Button {
+                                    app.navigate(.space(mid))
+                                } label: {
+                                    AvatarView(url: ImageURL.thumb(viewModel.upFace, width: 80, height: 80),
+                                               size: 22)
+                                        .overlay {
+                                            Circle().stroke(Color.white.opacity(0.75), lineWidth: 1)
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                                .help(viewModel.upName.isEmpty ? "进入主播主页" : "进入 \(viewModel.upName) 的主页")
+                            }
+
                             if viewModel.isAudioOnly {
                                 HStack(spacing: 4) {
                                     Image(systemName: "speaker.wave.2.fill")
@@ -514,10 +529,13 @@ struct PlayerView: View {
                                 .clipShape(Capsule())
                             }
                         }
-                        Text(viewModel.title)
-                            .font(.ui(13, weight: .medium))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
+                        // 直播不显示标题：标题较长时会挤占画面顶部空间。
+                        if !viewModel.isLive {
+                            Text(viewModel.title)
+                                .font(.ui(13, weight: .medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
                         Spacer()
                     }
                     .padding(.horizontal, 18)
@@ -538,6 +556,17 @@ struct PlayerView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
+            // 仅声音模式下画面被占位图替换，主播头像在此栏常驻。
+            if viewModel.isLive, viewModel.isAudioOnly, let mid = viewModel.upMid {
+                Button {
+                    app.navigate(.space(mid))
+                } label: {
+                    AvatarView(url: ImageURL.thumb(viewModel.upFace, width: 80, height: 80), size: 24)
+                }
+                .buttonStyle(.plain)
+                .help(viewModel.upName.isEmpty ? "进入主播主页" : "进入 \(viewModel.upName) 的主页")
+            }
+
             Button {
                 viewModel.togglePlay()
             } label: {

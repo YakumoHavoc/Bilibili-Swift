@@ -382,6 +382,28 @@ struct LivePlayInfoData: Decodable {
     let playurl_info: LivePlayURLInfo?
 }
 
+/// 直播间主播信息，仅保留跳转主页与展示头像所需字段。
+struct LiveAnchor {
+    let mid: Int?
+    let name: String
+    let face: String
+}
+
+/// 全站热搜。
+struct HotSearchData: Decodable {
+    let trending: HotSearchTrending?
+}
+
+struct HotSearchTrending: Decodable {
+    let list: [HotSearchWord]?
+}
+
+struct HotSearchWord: Decodable {
+    let keyword: String?
+    let show_name: String?
+    let heat_score: Int?
+}
+
 struct LiveHistoryDanmakuData: Decodable {
     let room: [LiveHistoryDanmaku]?
     let admin: [LiveHistoryDanmaku]?

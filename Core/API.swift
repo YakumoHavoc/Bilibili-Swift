@@ -87,8 +87,28 @@ enum BiliAPI {
         return (data.list ?? []).map { LiveRoom(dto: $0) }
     }
 
-    static func livePlayInfo(roomID: Int, qn: Int = 10000) async throws -> LivePlayInfoData {
-        try await BiliClient.shared.get(
+    /// 直播间主播信息（昵称、头像、uid），用于播放界面显示头像并跳转主页。
+    static func liveAnchor(roomID: Int) async throws -> LiveAnchor {
+        struct Response: Decodable {
+            struct Info: Decodable { let uid: Int?; let uname: String?; let face: String? }
+            struct Payload: Decodable { let info: Info? }
+            let data: Payload?
+        }
+        let raw = try await BiliClient.shared.getRaw(
+            "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room",
+            params: ["roomid": String(roomID)],
+            referer: "https://live.bilibili.com/\(roomID)"
+        )
+        let decoded = try JSONDecoder().decode(Response.self, from: raw)
+        guard let info = decoded.data?.info else {
+            throw BiliError.decoding("无法获取主播信息")
+        }
+        return LiveAnchor(mid: info.uid,
+                          name: info.uname ?? "",
+                          face: ImageURL.fix(info.face))
+    }
+
+    static func livePlayInfo(roomID: Int, qn: Int = 10000) async throws -> LivePlayInfoData {        try await BiliClient.shared.get(
             "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo",
             params: [
                 "room_id": String(roomID),
@@ -276,6 +296,32 @@ enum BiliAPI {
     }
 
     // MARK: - 搜索
+
+    /// 搜索联想词：输入框聚焦后边打字边给出的候选。
+    static func searchSuggestions(term: String) async throws -> [String] {
+        // 该接口返回的是 result.tag，与通用 data 包装不同，因此直接取原始数据解析。
+        struct SuggestResponse: Decodable {
+            struct Result: Decodable { let tag: [Tag]? }
+            struct Tag: Decodable { let value: String? }
+            let result: Result?
+        }
+        let raw = try await BiliClient.shared.getRaw(
+            "https://s.search.bilibili.com/main/suggest",
+            params: ["term": term, "main_ver": "v1", "highlight": ""],
+            referer: "https://search.bilibili.com/"
+        )
+        let decoded = try JSONDecoder().decode(SuggestResponse.self, from: raw)
+        return (decoded.result?.tag ?? []).compactMap(\.value).filter { !$0.isEmpty }
+    }
+
+    /// 全站热搜词。
+    static func hotSearchWords() async throws -> [String] {
+        let data: HotSearchData = try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/web-interface/search/square",
+            params: ["limit": "10"]
+        )
+        return (data.trending?.list ?? []).compactMap { $0.show_name ?? $0.keyword }
+    }
 
     static func searchVideos(keyword: String, page: Int = 1, sort: String = "totalrank") async throws -> SearchData {
         let data: SearchData = try await BiliClient.shared.get(

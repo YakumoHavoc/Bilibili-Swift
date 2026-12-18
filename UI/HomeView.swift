@@ -9,6 +9,8 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var freshIndex = 1
     @State private var canLoadMore = true
+    /// 刷新后重建滚动视图：既回到顶部，又让 LazyVStack 重新渲染可见内容。
+    @State private var listGeneration = 0
 
     var body: some View {
         ScrollView {
@@ -51,6 +53,7 @@ struct HomeView: View {
             }
             .padding(Metrics.contentPadding)
         }
+        .id(listGeneration)
         .background(Palette.bg)
         // 刷新按钮固定在右上角：列表滚动时始终可见。
         .overlay(alignment: .topTrailing) {
@@ -61,7 +64,7 @@ struct HomeView: View {
             .padding(.trailing, Metrics.contentPadding)
             .padding(.top, Metrics.contentPadding)
         }
-        .task {
+        .task(id: listGeneration) {
             if videos.isEmpty { await reload() }
         }
         .onChange(of: app.refreshToken) { _, _ in
@@ -82,6 +85,8 @@ struct HomeView: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+        // 刷新后回到顶部：重建滚动视图，避免停在旧偏移上出现空白或首屏内容不渲染。
+        listGeneration += 1
     }
 
     private func loadMore() async {

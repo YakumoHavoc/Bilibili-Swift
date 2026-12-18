@@ -32,6 +32,8 @@ struct PlayerView: View {
     /// 醒目留言的删除管理模式与已选中的 id。
     @State var superChatManaging = false
     @State var selectedSuperChatIDs: Set<Int> = []
+    /// 醒目留言头像区域可用宽度，用于按面板宽度自动换行。
+    @State var superChatAreaWidth: CGFloat = 0
     /// 播放区完全收起后，右下角悬浮小窗的中心与尺寸（可手动拖动、缩放）。
     @State var miniPlayerCenter: CGPoint?
     @State var miniPlayerSize = CGSize(width: 320, height: 180)

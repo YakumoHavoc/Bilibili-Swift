@@ -106,15 +106,7 @@ extension PlayerView {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(viewModel.liveSuperChats.reversed()) { message in
-                            superChatAvatar(message)
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.trailing, 4)
-                }
+                superChatAvatarGrid
 
                 if !superChatManaging,
                    let message = viewModel.liveSuperChats.first(where: { $0.id == expandedSuperChatID }) {
@@ -124,6 +116,46 @@ extension PlayerView {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    /// 醒目留言头像按面板宽度自动换行；超过 3 行时在区域内纵向滚动，避免挤占弹幕列表。
+    var superChatAvatarGrid: some View {
+        let spacing: CGFloat = 8
+        let itemSize: CGFloat = 30
+        let maxRows = 3
+        let width = max(superChatAreaWidth, itemSize)
+        let columns = max(1, Int((width + spacing) / (itemSize + spacing)))
+        let rows = (viewModel.liveSuperChats.count + columns - 1) / columns
+        let grid = LazyVGrid(columns: Array(repeating: GridItem(.fixed(itemSize),
+                                                              spacing: spacing,
+                                                              alignment: .leading),
+                                            count: columns),
+                             alignment: .leading,
+                             spacing: spacing) {
+            ForEach(viewModel.liveSuperChats.reversed()) { message in
+                superChatAvatar(message)
+            }
+        }
+
+        return Group {
+            if rows > maxRows {
+                ScrollView(.vertical, showsIndicators: true) {
+                    grid.padding(.vertical, 2)
+                }
+                .frame(height: CGFloat(maxRows) * itemSize + CGFloat(maxRows - 1) * spacing + 4)
+            } else {
+                grid.padding(.vertical, 2)
+            }
+        }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { superChatAreaWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, newWidth in
+                        superChatAreaWidth = newWidth
+                    }
+            }
+        }
     }
 
     /// 管理醒目留言：进入多选、全选/取消全选、删除选中项。

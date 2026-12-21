@@ -49,6 +49,11 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(themeMode.rawValue, forKey: "app.theme") }
     }
 
+    /// 左侧功能栏是否常驻显示；关闭后默认隐藏，鼠标移到窗口左侧时自动弹出。
+    @Published var sidebarPinned: Bool {
+        didSet { UserDefaults.standard.set(sidebarPinned, forKey: "app.sidebarPinned") }
+    }
+
     @Published var playQuality: Int {
         didSet { UserDefaults.standard.set(playQuality, forKey: "player.quality") }
     }
@@ -75,6 +80,8 @@ final class AppState: ObservableObject {
     init() {
         let themeRaw = UserDefaults.standard.string(forKey: "app.theme") ?? ThemeMode.system.rawValue
         themeMode = ThemeMode(rawValue: themeRaw) ?? .system
+        let pinned = UserDefaults.standard.object(forKey: "app.sidebarPinned") as? Bool ?? true
+        sidebarPinned = pinned
         let quality = UserDefaults.standard.object(forKey: "player.quality") as? Int ?? 80
         playQuality = quality
         let danmaku = UserDefaults.standard.object(forKey: "player.danmaku") as? Bool ?? true

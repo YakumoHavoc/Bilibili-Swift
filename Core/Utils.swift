@@ -36,6 +36,20 @@ enum Fmt {
         return formatter
     }()
 
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
+
+    private static let shortDateTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter
+    }()
+
     static func count(_ value: Int) -> String {
         switch value {
         case ..<0:
@@ -88,6 +102,17 @@ enum Fmt {
     static func fullDate(_ timestamp: Int) -> String {
         guard timestamp > 0 else { return "" }
         return fullDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+    }
+
+    /// 聊天消息（如醒目留言）的发送时间：当天显示时分秒，跨天带上日期。
+    static func chatTime(_ timestamp: Int) -> String {
+        // 录制回放的 ts 是相对秒数而非 Unix 时间戳，不显示发送时间。
+        guard timestamp > 1_000_000_000 else { return "" }
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+        if Calendar.current.isDateInToday(date) {
+            return timeFormatter.string(from: date)
+        }
+        return shortDateTimeFormatter.string(from: date)
     }
 
     static func stripHTML(_ text: String) -> String {

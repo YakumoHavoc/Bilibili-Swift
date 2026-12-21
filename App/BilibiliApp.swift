@@ -9,7 +9,7 @@ struct BilibiliApp: App {
         WindowGroup {
             MainView()
                 .environmentObject(app)
-                .frame(minWidth: 980, minHeight: 640)
+                .frame(minWidth: 820, minHeight: 560)
                 .id(app.uiFontScale)
         }
         .windowStyle(.hiddenTitleBar)

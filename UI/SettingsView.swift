@@ -109,7 +109,7 @@ struct SettingsView: View {
                 }
             }
             .padding(Metrics.contentPadding)
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.bg)

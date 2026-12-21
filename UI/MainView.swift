@@ -3,11 +3,16 @@ import SwiftUI
 struct MainView: View {
     @EnvironmentObject private var app: AppState
     @StateObject private var searchPanel = SearchPanelModel()
+    /// 自动隐藏模式下，鼠标移到窗口左侧时临时弹出侧边栏。
+    @State private var sidebarRevealed = false
+    @State private var sidebarHideTask: Task<Void, Never>?
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .leading) {
             HStack(spacing: 0) {
-                SidebarView()
+                if app.sidebarPinned {
+                    SidebarView()
+                }
                 VStack(spacing: 0) {
                     TopBarView()
                         .environmentObject(searchPanel)
@@ -34,6 +39,39 @@ struct MainView: View {
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .allowsHitTesting(false)
             }
+
+            if !app.sidebarPinned {
+                // 左侧边缘触发区：鼠标移入即弹出侧边栏。
+                Color.clear
+                    .frame(width: 10)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { revealSidebar() }
+                    }
+                    .zIndex(10)
+
+                if sidebarRevealed {
+                    SidebarView()
+                        .shadow(color: .black.opacity(0.28), radius: 16, x: 4, y: 0)
+                        .transition(.move(edge: .leading))
+                        .onHover { inside in
+                            if inside {
+                                sidebarHideTask?.cancel()
+                            } else {
+                                scheduleSidebarHide()
+                            }
+                        }
+                        .zIndex(20)
+                }
+            }
+        }
+        .onChange(of: app.sidebarPinned) { _, pinned in
+            sidebarHideTask?.cancel()
+            sidebarHideTask = nil
+            withAnimation(.easeOut(duration: 0.18)) {
+                sidebarRevealed = false
+            }
         }
         // 搜索下拉面板渲染在窗口最上层，避免被下方页面内容遮挡。
         // 面板之外的点击由 SearchClickMonitor 处理：收起面板并取消搜索框聚焦。
@@ -55,6 +93,28 @@ struct MainView: View {
             app.bootstrap()
         }
     }
+
+    private func revealSidebar() {
+        sidebarHideTask?.cancel()
+        if !sidebarRevealed {
+            withAnimation(.easeOut(duration: 0.18)) {
+                sidebarRevealed = true
+            }
+        }
+    }
+
+    private func scheduleSidebarHide() {
+        sidebarHideTask?.cancel()
+        sidebarHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 260_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                sidebarRevealed = false
+            }
+        }
+    }
+
+
 
     @ViewBuilder
     private var content: some View {

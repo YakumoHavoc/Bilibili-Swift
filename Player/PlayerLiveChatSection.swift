@@ -6,7 +6,7 @@ extension PlayerView {
 
     // MARK: - 直播弹幕列表
 
-    var liveChatPanel: some View {
+    func liveChatPanel(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("弹幕")
@@ -33,7 +33,7 @@ extension PlayerView {
                 .frame(height: 1)
 
             // 醒目留言区域常驻显示，即使本场还没有也能看到入口。
-            superChatSection
+            superChatSection(width: width)
             Rectangle()
                 .fill(Palette.line)
                 .frame(height: 1)
@@ -81,7 +81,7 @@ extension PlayerView {
     }
 
     /// 醒目留言区域：默认只显示发送者头像，点击头像展开该条留言，节省空间。
-    var superChatSection: some View {
+    func superChatSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "bolt.fill")
@@ -106,7 +106,8 @@ extension PlayerView {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                superChatAvatarGrid
+                // 宽度直接取面板宽度（左右各 14 内边距），避免用自身测量值导致窗口缩小时不重排。
+                superChatAvatarGrid(width: width - 28)
 
                 if !superChatManaging,
                    let message = viewModel.liveSuperChats.first(where: { $0.id == expandedSuperChatID }) {
@@ -119,12 +120,12 @@ extension PlayerView {
     }
 
     /// 醒目留言头像按面板宽度自动换行；超过 3 行时在区域内纵向滚动，避免挤占弹幕列表。
-    var superChatAvatarGrid: some View {
+    func superChatAvatarGrid(width: CGFloat) -> some View {
         let spacing: CGFloat = 8
         let itemSize: CGFloat = 30
         let maxRows = 3
-        let width = max(superChatAreaWidth, itemSize)
-        let columns = max(1, Int((width + spacing) / (itemSize + spacing)))
+        let available = max(width, itemSize)
+        let columns = max(1, Int((available + spacing) / (itemSize + spacing)))
         let rows = (viewModel.liveSuperChats.count + columns - 1) / columns
         let grid = LazyVGrid(columns: Array(repeating: GridItem(.fixed(itemSize),
                                                               spacing: spacing,
@@ -145,15 +146,6 @@ extension PlayerView {
                 .frame(height: CGFloat(maxRows) * itemSize + CGFloat(maxRows - 1) * spacing + 4)
             } else {
                 grid.padding(.vertical, 2)
-            }
-        }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { superChatAreaWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { _, newWidth in
-                        superChatAreaWidth = newWidth
-                    }
             }
         }
     }
@@ -252,6 +244,13 @@ extension PlayerView {
                     .font(.ui(11, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
+                let time = Fmt.chatTime(message.ts)
+                if !time.isEmpty {
+                    Text(time)
+                        .font(.ui(10))
+                        .lineLimit(1)
+                        .opacity(0.85)
+                }
                 Text("¥\(message.price)")
                     .font(.ui(11, weight: .bold))
             }

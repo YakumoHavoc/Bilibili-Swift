@@ -47,6 +47,9 @@ struct TopBarView: View {
             Spacer(minLength: 8)
                 .background(WindowDragArea())
 
+            PlainIconButton(systemName: "sidebar.left",
+                            action: { app.sidebarPinned.toggle() },
+                            help: app.sidebarPinned ? "切换为自动隐藏侧边栏" : "切换为常驻显示侧边栏")
             PlainIconButton(systemName: themeIcon, action: cycleTheme, help: "切换主题")
             PlainIconButton(systemName: "envelope", action: { app.navigate(.messages) }, help: "消息")
 

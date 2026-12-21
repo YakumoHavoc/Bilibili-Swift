@@ -280,22 +280,29 @@ final class SpaceViewModel: ObservableObject {
         }
     }
 
-    func moveToTag(_ tag: FollowingTag) async {
+    /// 保存多个关注分组：selected 为空时归回默认（全部关注）分组，其余情况可同时属于多个分组。
+    func saveTagSelection(_ selected: Set<Int>) async {
         guard app != nil else { return }
         // 以服务端最新分组为准，避免用过期状态当「原分组」导致参数错误。
         let latest = try? await BiliAPI.relationDetail(mid: mid)
         let before = latest?.tagIDs ?? relationDetail?.tagIDs ?? [-10]
+        let currentCustom = Set(before.filter { $0 != 0 && $0 != -10 })
+        if currentCustom == selected {
+            relationDetail = latest ?? relationDetail
+            return
+        }
+        let after = selected.isEmpty ? [-10] : selected.sorted()
         do {
             let code = try await BiliAPI.moveUsersToTags(fids: [mid],
                                                         beforeTagids: before,
-                                                        afterTagids: [tag.id])
+                                                        afterTagids: after)
             guard code == 0 else {
                 app?.showToast("分组设置失败（\(code)）")
                 return
             }
             relationDetail = try? await BiliAPI.relationDetail(mid: mid)
             followTags = (try? await BiliAPI.followingTags()) ?? followTags
-            app?.showToast("已移动到「\(tag.displayName)」")
+            app?.showToast(selected.isEmpty ? "已归入全部关注" : "分组设置成功")
         } catch {
             app?.showToast("分组设置失败：\(error.localizedDescription)")
         }

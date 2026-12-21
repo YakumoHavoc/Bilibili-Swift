@@ -32,6 +32,8 @@ struct SpaceView: View {
     // 仅视图自身的交互状态
     @State private var tab: SpaceTab = .home
     @State private var showFollowTags = false
+    /// 关注分组面板中本地勾选的分组（支持多选）。
+    @State private var selectedFollowTagIDs: Set<Int> = []
     @State private var commentTarget: DynamicItem?
     @State private var imageViewer: ImageViewerPayload?
     @State private var forwardTarget: DynamicDetailTarget?
@@ -269,9 +271,10 @@ struct SpaceView: View {
         }
     }
 
-    /// 关注分组面板：单选分组，另有取消关注入口。
+    /// 关注分组面板：支持多选分组，未勾选任何分组时默认归入全部关注；另有取消关注入口。
     private var followTagPanel: some View {
-        let selectable = followTags.filter { !$0.isSpecial }
+        // 特别关注由接口单独维护，默认分组用「全部关注」表示，均不作为可勾选分组。
+        let selectable = followTags.filter { !$0.isSpecial && !$0.isDefault }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text("设置分组")
@@ -302,32 +305,64 @@ struct SpaceView: View {
                     }
                 }
                 .frame(height: CGFloat(min(selectable.count, 8)) * 32)
+                Text("可同时选择多个分组，不勾选则归入全部关注")
+                    .font(.ui(10))
+                    .foregroundStyle(Palette.text3)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
             }
 
             Divider().overlay(Palette.line)
 
-            Button {
-                showFollowTags = false
-                Task { await unfollowUser() }
-            } label: {
-                Text("取消关注")
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.text3)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
+            HStack(spacing: 0) {
+                Button {
+                    showFollowTags = false
+                    Task { await unfollowUser() }
+                } label: {
+                    Text("取消关注")
+                        .font(.ui(12))
+                        .foregroundStyle(Palette.text3)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Rectangle()
+                    .fill(Palette.line)
+                    .frame(width: 1, height: 18)
+
+                Button {
+                    showFollowTags = false
+                    let selected = selectedFollowTagIDs
+                    Task { await vm.saveTagSelection(selected) }
+                } label: {
+                    Text("保存")
+                        .font(.ui(12, weight: .medium))
+                        .foregroundStyle(Palette.pink)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
-        .frame(width: 220)
-        .task { await loadFollowTags() }
+        .frame(width: 240)
+        .task {
+            syncSelectedFollowTags()
+            await loadFollowTags()
+            syncSelectedFollowTags()
+        }
     }
 
     private func followTagRow(_ tag: FollowingTag) -> some View {
-        let checked = (relationDetail?.tagIDs ?? [-10]).contains(tag.id)
+        let checked = selectedFollowTagIDs.contains(tag.id)
         return Button {
-            guard !checked else { return }
-            Task { await moveToTag(tag) }
+            if checked {
+                selectedFollowTagIDs.remove(tag.id)
+            } else {
+                selectedFollowTagIDs.insert(tag.id)
+            }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
@@ -349,12 +384,14 @@ struct SpaceView: View {
         .buttonStyle(.plain)
     }
 
-    private func loadFollowTags() async {
-        await vm.loadFollowTags()
+    private func syncSelectedFollowTags() {
+        let valid = Set(followTags.filter { !$0.isSpecial && !$0.isDefault }.map(\.id))
+        let current = Set((relationDetail?.tagIDs ?? []).filter { $0 != 0 && $0 != -10 })
+        selectedFollowTagIDs = current.intersection(valid)
     }
 
-    private func moveToTag(_ tag: FollowingTag) async {
-        await vm.moveToTag(tag)
+    private func loadFollowTags() async {
+        await vm.loadFollowTags()
     }
 
     private func unfollowUser() async {

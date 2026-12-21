@@ -32,8 +32,6 @@ struct PlayerView: View {
     /// 醒目留言的删除管理模式与已选中的 id。
     @State var superChatManaging = false
     @State var selectedSuperChatIDs: Set<Int> = []
-    /// 醒目留言头像区域可用宽度，用于按面板宽度自动换行。
-    @State var superChatAreaWidth: CGFloat = 0
     /// 播放区完全收起后，右下角悬浮小窗的中心与尺寸（可手动拖动、缩放）。
     @State var miniPlayerCenter: CGPoint?
     @State var miniPlayerSize = CGSize(width: 320, height: 180)
@@ -71,6 +69,7 @@ struct PlayerView: View {
             let columnWidth = chatOnRight
                 ? proxy.size.width
                 : proxy.size.width - (showRelated ? Self.relatedPaneWidth + 1 : 0)
+            let chatWidth = chatOnRight ? Self.chatPanelWidth : columnWidth
             let videoWidth = chatOnRight
                 ? max(320, proxy.size.width - Self.chatPanelWidth)
                 : columnWidth
@@ -100,8 +99,8 @@ struct PlayerView: View {
                             Rectangle()
                                 .fill(Palette.line)
                                 .frame(width: 1)
-                            liveChatPanel
-                                .frame(width: Self.chatPanelWidth)
+                            liveChatPanel(width: chatWidth)
+                                .frame(width: chatWidth)
                         }
                         .frame(width: columnWidth,
                                height: playerHeight + (audioBarVisible ? Self.audioBarHeight : 0))
@@ -116,7 +115,7 @@ struct PlayerView: View {
                         }
                         if viewModel.showsLiveChat {
                             if viewModel.liveChatPlacement == .bottom {
-                                liveChatPanel
+                                liveChatPanel(width: chatWidth)
                             }
                         } else if !isDetailHidden {
                             detailPanel

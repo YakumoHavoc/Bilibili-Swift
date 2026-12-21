@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// 主窗口弱引用：关闭按钮只隐藏窗口，点击 Dock 图标可以再次显示。
     private weak var mainWindow: NSWindow?
+    /// 记录已按屏幕可用区域校正过尺寸的窗口，避免每次激活都重置用户调整后的窗口。
+    private weak var fittedWindow: NSWindow?
     private var keyMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -104,13 +106,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titlebarAppearsTransparent = true
         window.styleMask.insert(.fullSizeContentView)
         window.isMovableByWindowBackground = false
-        window.minSize = NSSize(width: 980, height: 640)
+        window.minSize = NSSize(width: 820, height: 560)
         window.backgroundColor = NSColor.dynamic(light: NSColor(hex: 0xFFFFFF), dark: NSColor(hex: 0x17181A))
         window.isReleasedWhenClosed = false
+        fitWindowToScreenIfNeeded(window)
         if let closeButton = window.standardWindowButton(.closeButton),
            closeButton.action != #selector(hideMainWindow(_:)) {
             closeButton.target = self
             closeButton.action = #selector(hideMainWindow(_:))
+        }
+    }
+
+    /// 高分屏竖屏等屏幕逻辑宽度较小时，主窗口默认尺寸可能超出屏幕，首次显示时按可见区域收缩并居中。
+    private func fitWindowToScreenIfNeeded(_ window: NSWindow) {
+        guard fittedWindow !== window else { return }
+        fittedWindow = window
+        guard let screen = window.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let visible = screen.visibleFrame
+        var frame = window.frame
+        frame.size.width = min(frame.width, visible.width)
+        frame.size.height = min(frame.height, visible.height)
+        frame.origin.x = max(visible.minX, min(frame.origin.x, visible.maxX - frame.width))
+        frame.origin.y = max(visible.minY, min(frame.origin.y, visible.maxY - frame.height))
+        if frame != window.frame {
+            window.setFrame(frame, display: true)
         }
     }
 }

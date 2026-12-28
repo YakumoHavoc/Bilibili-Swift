@@ -243,10 +243,10 @@ final class PlayerViewModel: ObservableObject {
         self.title = title
         self.selectedQuality = quality
         self.cover = cover
-        let savedVolume = UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1
-        self.volume = savedVolume
+        // 每个播放窗口使用独立音量，新建窗口始终从 100% 开始，不读取全局持久化音量。
+        self.volume = 1
         player.automaticallyWaitsToMinimizeStalling = true
-        player.volume = Float(savedVolume)
+        player.volume = 1
 
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1.0 / 60.0, preferredTimescale: 600),
@@ -552,6 +552,9 @@ final class PlayerViewModel: ObservableObject {
         item.preferredForwardBufferDuration = 2
         player.automaticallyWaitsToMinimizeStalling = true
         setCurrentItem(item)
+        // 确保切换播放项后音频输出没有被静音或归零。
+        player.isMuted = false
+        player.volume = Float(volume)
         // 直播不要等 readyToPlay 再播：AVPlayer 在 rate 为 0 时不会主动拉流，
         // 白白黑屏几秒且流量很低。直接 play()，由播放器自己缓冲到首帧。
         player.play()
@@ -706,6 +709,8 @@ final class PlayerViewModel: ObservableObject {
 
     func togglePlay() {
         if player.rate == 0 {
+            player.isMuted = false
+            player.volume = Float(volume)
             player.play()
             player.rate = Float(playbackRate)
             isPlaying = true
@@ -781,7 +786,6 @@ final class PlayerViewModel: ObservableObject {
         let next = min(1, max(0, volume + delta))
         volume = next
         player.volume = Float(next)
-        UserDefaults.standard.set(next, forKey: "player.volume")
         showKeyHint("音量 \(Int((next * 100).rounded()))%")
     }
 

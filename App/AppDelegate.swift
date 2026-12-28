@@ -18,8 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        // 预热音频设备，消除进程内首次播放的声音延迟。
-        Task { await AudioWarmup.shared.start() }
 
         // 主窗口上的 Cmd+W 也做隐藏处理，保证之后能从 Dock 重新打开。
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in

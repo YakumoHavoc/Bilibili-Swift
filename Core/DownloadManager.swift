@@ -79,13 +79,14 @@ final class DownloadManager: ObservableObject {
 
     // MARK: - 对外接口
 
-    func start(source: DownloadSource, quality: Int, qualityTitle: String, title: String) {
-        let item = DownloadTaskItem(id: UUID(), title: title, qualityTitle: qualityTitle, createdAt: Date())
+    func start(source: DownloadSource, quality: Int, qualityTitle: String, title: String, audioOnly: Bool = false) {
+        let displayQuality = audioOnly ? "仅音频" : qualityTitle
+        let item = DownloadTaskItem(id: UUID(), title: title, qualityTitle: displayQuality, createdAt: Date())
         tasks.insert(item, at: 0)
         let runner = Task { [weak self] in
             guard let self else { return }
             await self.run(id: item.id, source: source, quality: quality,
-                           qualityTitle: qualityTitle, title: title)
+                           qualityTitle: displayQuality, title: title, audioOnly: audioOnly)
         }
         runners[item.id] = runner
     }
@@ -143,7 +144,7 @@ final class DownloadManager: ObservableObject {
     // MARK: - 流程
 
     private func run(id: UUID, source: DownloadSource, quality: Int,
-                     qualityTitle: String, title: String) async {
+                     qualityTitle: String, title: String, audioOnly: Bool) async {
         defer {
             downloads[id] = nil
             runners[id] = nil
@@ -151,6 +152,14 @@ final class DownloadManager: ObservableObject {
         }
         do {
             let data = try await requestPlayURL(source: source, quality: quality)
+            if audioOnly {
+                guard let dash = data.dash, pickAudioTrack(dash) != nil else {
+                    throw BiliError.decoding("该视频暂不支持下载音频")
+                }
+                try await downloadAudioOnly(id: id, dash: dash, title: title,
+                                            qualityTitle: qualityTitle, source: source)
+                return
+            }
             if let dash = data.dash, !(dash.video ?? []).isEmpty {
                 do {
                     try await downloadDASH(id: id, dash: dash, quality: quality,
@@ -223,6 +232,30 @@ final class DownloadManager: ObservableObject {
                        source: source, title: title, qualityTitle: qualityTitle)
     }
 
+    /// 仅下载音频：只拉取最佳 AAC 音轨并封装为 M4A，不下载视频轨。
+    private func downloadAudioOnly(id: UUID, dash: DashData, title: String,
+                                   qualityTitle: String, source: DownloadSource) async throws {
+        guard let audioTrack = pickAudioTrack(dash) else {
+            throw BiliError.decoding("未获取到可下载的音频流")
+        }
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bili-download-\(id.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        updateState(id, .downloading, progress: 0)
+        let audioFile = tempDir.appendingPathComponent("audio.m4a")
+        try await downloadTrack(audioTrack, to: audioFile, id: id, range: 0...1.0)
+
+        updateState(id, .merging, progress: 1.0)
+        let folder = packageDirectory(titled: title)
+        let output = folder.appendingPathComponent("audio.m4a")
+        try await MP4Remuxer.mergeAudio(audio: audioFile, to: output, title: title)
+        await finalize(id: id, folder: folder, mediaFile: "audio.m4a",
+                       source: source, title: title, qualityTitle: qualityTitle,
+                       fetchDanmaku: false)
+    }
+
     private func downloadMuxed(id: UUID, urlString: String, title: String,
                                qualityTitle: String, source: DownloadSource) async throws {
         updateState(id, .downloading, progress: 0)
@@ -241,19 +274,25 @@ final class DownloadManager: ObservableObject {
 
     /// 下载完成后保存弹幕与元数据，并标记任务完成。
     private func finalize(id: UUID, folder: URL, mediaFile: String,
-                          source: DownloadSource, title: String, qualityTitle: String) async {
+                          source: DownloadSource, title: String, qualityTitle: String,
+                          fetchDanmaku: Bool = true) async {
         let mediaURL = folder.appendingPathComponent(mediaFile)
         let createdAt = tasks.first(where: { $0.id == id })?.createdAt ?? Date()
 
-        // 弹幕下载失败不影响视频本身，记录 0 条即可。
-        let danmaku = (try? await BiliClient.shared.fetchDanmaku(cid: source.cid)) ?? []
-        let records = danmaku.map { item in
-            RecordedDanmaku(t: item.time,
-                            nickname: "",
-                            text: item.text,
-                            color: item.color,
-                            mode: item.mode,
-                            fontSize: item.fontSize)
+        // 弹幕下载失败不影响视频本身，记录 0 条即可；仅音频下载不需要弹幕。
+        let records: [RecordedDanmaku]
+        if fetchDanmaku {
+            let danmaku = (try? await BiliClient.shared.fetchDanmaku(cid: source.cid)) ?? []
+            records = danmaku.map { item in
+                RecordedDanmaku(t: item.time,
+                                nickname: "",
+                                text: item.text,
+                                color: item.color,
+                                mode: item.mode,
+                                fontSize: item.fontSize)
+            }
+        } else {
+            records = []
         }
         if let data = try? JSONEncoder().encode(records) {
             try? data.write(to: folder.appendingPathComponent("danmaku.json"))
@@ -505,31 +544,50 @@ extension FileDownloader: URLSessionDownloadDelegate {
 
 /// 直接把 DASH 的 H.264/HEVC + AAC 编码样本重新封装成 MP4，不重新编码。
 enum MP4Remuxer {
+    private struct TrackInfo {
+        let asset: AVURLAsset
+        let track: AVAssetTrack
+        let hint: CMFormatDescription?
+    }
+
     static func merge(video videoURL: URL, audio audioURL: URL?, to outputURL: URL) async throws {
         let videoAsset = AVURLAsset(url: videoURL)
         guard let videoTrack = try await videoAsset.loadTracks(withMediaType: .video).first else {
             throw BiliError.decoding("视频轨读取失败")
         }
-        let videoHint = try await videoTrack.load(.formatDescriptions).first
+        let videoHint = try? await videoTrack.load(.formatDescriptions).first
+        let video = TrackInfo(asset: videoAsset, track: videoTrack, hint: videoHint)
 
-        var audioAsset: AVURLAsset?
-        var audioTrack: AVAssetTrack?
-        var audioHint: CMFormatDescription?
+        var audio: TrackInfo?
         if let audioURL {
             let asset = AVURLAsset(url: audioURL)
             if let track = try? await asset.loadTracks(withMediaType: .audio).first {
-                audioAsset = asset
-                audioTrack = track
-                audioHint = try? await track.load(.formatDescriptions).first
+                audio = TrackInfo(asset: asset, track: track,
+                                  hint: try? await track.load(.formatDescriptions).first)
             }
         }
+        try await run(video: video, audio: audio, to: outputURL, fileType: .mp4)
+    }
 
+    /// 仅音频封装为 M4A，并写入视频标题作为音频文件元数据。
+    static func mergeAudio(audio audioURL: URL, to outputURL: URL, title: String) async throws {
+        let asset = AVURLAsset(url: audioURL)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw BiliError.decoding("音频轨读取失败")
+        }
+        let info = TrackInfo(asset: asset, track: track,
+                             hint: try? await track.load(.formatDescriptions).first)
+        try await run(video: nil, audio: info, to: outputURL, fileType: .m4a, title: title)
+    }
+
+    private static func run(video: TrackInfo?, audio: TrackInfo?,
+                            to outputURL: URL, fileType: AVFileType,
+                            title: String? = nil) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    try remux(videoAsset: videoAsset, videoTrack: videoTrack, videoHint: videoHint,
-                               audioAsset: audioAsset, audioTrack: audioTrack, audioHint: audioHint,
-                               to: outputURL)
+                    try remux(video: video, audio: audio, to: outputURL,
+                              fileType: fileType, title: title)
                     continuation.resume()
                 } catch {
                     try? FileManager.default.removeItem(at: outputURL)
@@ -539,101 +597,104 @@ enum MP4Remuxer {
         }
     }
 
-    private static func remux(videoAsset: AVURLAsset, videoTrack: AVAssetTrack,
-                              videoHint: CMFormatDescription?,
-                              audioAsset: AVURLAsset?, audioTrack: AVAssetTrack?,
-                              audioHint: CMFormatDescription?,
-                              to outputURL: URL) throws {
-        let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
-
-        let videoReader = try AVAssetReader(asset: videoAsset)
-        let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
-        videoOutput.alwaysCopiesSampleData = false
-        guard videoReader.canAdd(videoOutput) else {
-            throw BiliError.decoding("无法读取视频轨")
+    private static func remux(video: TrackInfo?, audio: TrackInfo?,
+                              to outputURL: URL, fileType: AVFileType,
+                              title: String?) throws {
+        guard video != nil || audio != nil else {
+            throw BiliError.decoding("缺少可合成的音视频轨")
         }
-        videoReader.add(videoOutput)
-
-        // MP4 直接封装必须提供格式提示，否则 AVAssetWriterInput 会抛异常。
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil,
-                                            sourceFormatHint: videoHint)
-        videoInput.expectsMediaDataInRealTime = false
-        guard writer.canAdd(videoInput) else {
-            throw BiliError.decoding("无法写入视频轨")
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
+        if let title, !title.isEmpty {
+            let item = AVMutableMetadataItem()
+            item.identifier = .iTunesMetadataSongName
+            item.extendedLanguageTag = "und"
+            item.value = title as NSString
+            writer.metadata = [item]
         }
-        writer.add(videoInput)
 
-        var audioReader: AVAssetReader?
-        var audioOutput: AVAssetReaderTrackOutput?
-        var audioInput: AVAssetWriterInput?
-        if let audioTrack, let audioAsset {
-            let reader = try AVAssetReader(asset: audioAsset)
-            let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: nil)
+        struct Prepared {
+            let reader: AVAssetReader
+            let output: AVAssetReaderTrackOutput
+            let input: AVAssetWriterInput
+            let label: String
+        }
+        var prepared: [Prepared] = []
+
+        if let video {
+            let reader = try AVAssetReader(asset: video.asset)
+            let output = AVAssetReaderTrackOutput(track: video.track, outputSettings: nil)
             output.alwaysCopiesSampleData = false
-            if reader.canAdd(output) {
-                reader.add(output)
-                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil,
-                                               sourceFormatHint: audioHint)
-                input.expectsMediaDataInRealTime = false
-                if writer.canAdd(input) {
-                    writer.add(input)
-                    audioReader = reader
-                    audioOutput = output
-                    audioInput = input
-                }
+            guard reader.canAdd(output) else {
+                throw BiliError.decoding("无法读取视频轨")
             }
+            reader.add(output)
+            // MP4 直接封装必须提供格式提示，否则 AVAssetWriterInput 会抛异常。
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil,
+                                           sourceFormatHint: video.hint)
+            input.expectsMediaDataInRealTime = false
+            guard writer.canAdd(input) else {
+                throw BiliError.decoding("无法写入视频轨")
+            }
+            writer.add(input)
+            prepared.append(Prepared(reader: reader, output: output, input: input, label: "视频"))
+        }
+
+        if let audio {
+            let reader = try AVAssetReader(asset: audio.asset)
+            let output = AVAssetReaderTrackOutput(track: audio.track, outputSettings: nil)
+            output.alwaysCopiesSampleData = false
+            guard reader.canAdd(output) else {
+                throw BiliError.decoding("无法读取音频轨")
+            }
+            reader.add(output)
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil,
+                                           sourceFormatHint: audio.hint)
+            input.expectsMediaDataInRealTime = false
+            guard writer.canAdd(input) else {
+                throw BiliError.decoding("无法写入音频轨")
+            }
+            writer.add(input)
+            prepared.append(Prepared(reader: reader, output: output, input: input, label: "音频"))
         }
 
         guard writer.startWriting() else {
             throw writer.error ?? BiliError.decoding("无法创建输出文件")
         }
         writer.startSession(atSourceTime: .zero)
-        guard videoReader.startReading() else {
-            writer.cancelWriting()
-            throw videoReader.error ?? BiliError.decoding("视频解码失败")
-        }
-        audioReader?.startReading()
 
-        let failure = FailureBox()
-        let group = DispatchGroup()
-        let videoJob = PumpJob(output: videoOutput, reader: videoReader, input: videoInput)
-
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            defer { group.leave() }
-            do {
-                try videoJob.run()
-            } catch {
-                failure.set(error)
-                videoJob.cancel()
+        var pumps: [TrackPump] = []
+        for item in prepared {
+            guard item.reader.startReading() else {
+                let error = item.reader.error ?? BiliError.decoding("读取\(item.label)数据失败")
+                pumps.forEach { $0.cancel() }
+                item.reader.cancelReading()
+                writer.cancelWriting()
+                throw error
             }
+            pumps.append(TrackPump(reader: item.reader,
+                                   output: item.output,
+                                   input: item.input,
+                                   label: item.label))
         }
 
-        if let audioOutput, let audioInput, let audioReader {
-            let audioJob = PumpJob(output: audioOutput, reader: audioReader, input: audioInput)
-            group.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                defer { group.leave() }
-                do {
-                    try audioJob.run()
-                } catch {
-                    failure.set(error)
-                    audioJob.cancel()
+        // 事件驱动的 requestMediaDataWhenReady 写法：不再轮询 isReadyForMoreMediaData，
+        // 避免长视频/大文件时写入端缓冲未就绪导致一直卡在合并阶段。
+        let state = CompletionState(pending: pumps.count)
+        let done = DispatchSemaphore(value: 0)
+        for pump in pumps {
+            pump.start { error in
+                if state.complete(error: error) {
+                    done.signal()
                 }
             }
         }
+        done.wait()
 
-        group.wait()
-
-        if let error = failure.error {
-            videoReader.cancelReading()
-            audioReader?.cancelReading()
+        if let error = state.error {
+            pumps.forEach { $0.cancel() }
             writer.cancelWriting()
             throw error
         }
-
-        videoInput.markAsFinished()
-        audioInput?.markAsFinished()
 
         let semaphore = DispatchSemaphore(value: 0)
         writer.finishWriting { semaphore.signal() }
@@ -644,60 +705,101 @@ enum MP4Remuxer {
         }
     }
 
-    private static func pump(_ output: AVAssetReaderTrackOutput,
-                             reader: AVAssetReader,
-                             into input: AVAssetWriterInput) throws {
-        while reader.status == .reading {
-            if !input.isReadyForMoreMediaData {
-                usleep(2_000)
-                continue
-            }
-            guard let sample = output.copyNextSampleBuffer() else { break }
-            if !input.append(sample) {
-                throw BiliError.decoding("写入视频数据失败")
-            }
-        }
-        if reader.status == .failed {
-            throw reader.error ?? BiliError.decoding("读取视频数据失败")
-        }
-    }
-
-    /// 单轨读写任务。持有 AVFoundation 对象并在独立线程执行，避免跨线程捕获告警。
-    private final class PumpJob: @unchecked Sendable {
-        private let output: AVAssetReaderTrackOutput
+    /// 单轨读写任务：由 AVAssetWriterInput 在数据就绪时回调驱动，读完后标记输入完成。
+    private final class TrackPump: @unchecked Sendable {
         private let reader: AVAssetReader
+        private let output: AVAssetReaderTrackOutput
         private let input: AVAssetWriterInput
+        private let label: String
+        private let queue: DispatchQueue
+        private let lock = NSLock()
+        private var finished = false
 
-        init(output: AVAssetReaderTrackOutput, reader: AVAssetReader, input: AVAssetWriterInput) {
-            self.output = output
+        init(reader: AVAssetReader, output: AVAssetReaderTrackOutput,
+             input: AVAssetWriterInput, label: String) {
             self.reader = reader
+            self.output = output
             self.input = input
+            self.label = label
+            self.queue = DispatchQueue(label: "bili.remux.\(label)", qos: .userInitiated)
         }
 
-        func run() throws {
-            try pump(output, reader: reader, into: input)
+        func start(completion: @escaping (Error?) -> Void) {
+            input.requestMediaDataWhenReady(on: queue) { [weak self] in
+                guard let self else { return }
+                while self.input.isReadyForMoreMediaData {
+                    if self.isFinished { return }
+                    guard let sample = self.output.copyNextSampleBuffer() else {
+                        self.finish(error: nil, completion: completion)
+                        return
+                    }
+                    if !self.input.append(sample) {
+                        let error = self.reader.error ?? BiliError.decoding("写入\(self.label)数据失败")
+                        self.finish(error: error, completion: completion)
+                        return
+                    }
+                }
+            }
+        }
+
+        private func finish(error: Error?, completion: @escaping (Error?) -> Void) {
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            lock.unlock()
+            input.markAsFinished()
+            completion(error)
+        }
+
+        private var isFinished: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
         }
 
         func cancel() {
-            reader.cancelReading()
+            queue.sync {
+                lock.lock()
+                let already = finished
+                if !already { finished = true }
+                lock.unlock()
+                guard !already else { return }
+                reader.cancelReading()
+                input.markAsFinished()
+            }
         }
     }
 
-    /// 两个线程同时写轨时共享错误状态，避免捕获可变变量。
-    private final class FailureBox {
+    /// 多轨任务的完成状态：任意一轨失败或全部成功时唤醒等待线程。
+    private final class CompletionState: @unchecked Sendable {
         private let lock = NSLock()
-        private var value: Error?
+        private var pending: Int
+        private var failure: Error?
 
-        func set(_ error: Error) {
+        init(pending: Int) {
+            self.pending = pending
+        }
+
+        /// 返回 true 表示任务已结束（全部完成或出现失败）。
+        func complete(error: Error?) -> Bool {
             lock.lock()
-            if value == nil { value = error }
-            lock.unlock()
+            defer { lock.unlock() }
+            if failure != nil { return false }
+            if let error {
+                failure = error
+                return true
+            }
+            pending -= 1
+            return pending == 0
         }
 
         var error: Error? {
             lock.lock()
             defer { lock.unlock() }
-            return value
+            return failure
         }
     }
 }

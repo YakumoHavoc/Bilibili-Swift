@@ -246,6 +246,7 @@ struct VideoSurface: NSViewRepresentable {
 
         override func layout() {
             super.layout()
+            guard playerLayer.frame != bounds else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             playerLayer.frame = bounds

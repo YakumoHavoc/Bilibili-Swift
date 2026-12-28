@@ -126,6 +126,14 @@ struct DynamicDesc: Decodable {
         }
         return result
     }
+
+    /// 富文本里内嵌的投票节点（新版投票动态以 OPUS 富文本形式下发）。
+    var voteID: Int? {
+        for node in rich_text_nodes ?? [] where node.type == "RICH_TEXT_NODE_TYPE_VOTE" {
+            if let rid = node.rid, let id = Int(rid), id > 0 { return id }
+        }
+        return nil
+    }
 }
 
 struct DynamicRichNode: Decodable {
@@ -173,8 +181,93 @@ struct DynamicMajor: Decodable {
     let pgc: DynamicPGC?
     let opus: DynamicOpus?
     let live_rcmd: DynamicLiveRcmd?
+    let vote: DynamicVote?
     /// 充电专属等被折叠的动态，内容以提示卡片的形式给出。
     let blocked: DynamicBlocked?
+}
+
+/// 投票动态（MAJOR_TYPE_VOTE）：标题、选项与当前票数。
+struct DynamicVote: Decodable {
+    let vote_id: Int?
+    let title: String?
+    let desc: String?
+    let end_time: Int?
+    let join_num: Int?
+    let choice_cnt: Int?
+    let options: [DynamicVoteOption]?
+    let status: Int?
+    let my_choice: [Int]?
+
+    private enum CodingKeys: String, CodingKey {
+        case vote_id, title, desc, end_time, join_num, choice_cnt, options, status, my_choice
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        vote_id = Self.flexInt(container, .vote_id)
+        title = try? container.decodeIfPresent(String.self, forKey: .title)
+        desc = try? container.decodeIfPresent(String.self, forKey: .desc)
+        end_time = Self.flexInt(container, .end_time)
+        join_num = Self.flexInt(container, .join_num)
+        choice_cnt = Self.flexInt(container, .choice_cnt)
+        options = try? container.decodeIfPresent([DynamicVoteOption].self, forKey: .options)
+        status = Self.flexInt(container, .status)
+        if let list = try? container.decodeIfPresent([Int].self, forKey: .my_choice) {
+            my_choice = list
+        } else if let single = Self.flexInt(container, .my_choice) {
+            my_choice = [single]
+        } else {
+            my_choice = nil
+        }
+    }
+
+    private static func flexInt(_ container: KeyedDecodingContainer<CodingKeys>,
+                                _ key: CodingKeys) -> Int? {
+        if let value = try? container.decodeIfPresent(Int.self, forKey: key) { return value }
+        if let text = try? container.decodeIfPresent(String.self, forKey: key) { return Int(text) }
+        return nil
+    }
+}
+
+/// `/x/vote/vote_info` 响应体。
+struct VoteInfoData: Decodable {
+    let vote_info: DynamicVote?
+}
+
+struct DynamicVoteOption: Decodable, Identifiable {
+    let idx: Int?
+    let desc: String?
+    let cnt: Int?
+    let share: Double?
+
+    var id: Int { idx ?? 0 }
+
+    private enum CodingKeys: String, CodingKey {
+        case idx, desc, cnt, share, opt_idx, opt_desc
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        idx = Self.flexInt(container, .opt_idx) ?? Self.flexInt(container, .idx)
+        desc = (try? container.decodeIfPresent(String.self, forKey: .opt_desc))
+            ?? (try? container.decodeIfPresent(String.self, forKey: .desc))
+        cnt = Self.flexInt(container, .cnt)
+        if let value = try? container.decodeIfPresent(Double.self, forKey: .share) {
+            share = value
+        } else if let text = try? container.decodeIfPresent(String.self, forKey: .share) {
+            let cleaned = text.replacingOccurrences(of: "%", with: "")
+            share = Double(cleaned).map { text.contains("%") ? $0 / 100 : $0 }
+        } else {
+            share = nil
+        }
+    }
+
+    private static func flexInt(_ container: KeyedDecodingContainer<CodingKeys>,
+                                _ key: CodingKeys) -> Int? {
+        if let value = try? container.decodeIfPresent(Int.self, forKey: key) { return value }
+        if let text = try? container.decodeIfPresent(String.self, forKey: key) { return Int(text) }
+        return nil
+    }
 }
 
 /// 充电专属动态的折叠提示：标题、解锁提示与充电按钮。

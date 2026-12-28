@@ -497,6 +497,7 @@ struct DynamicCardView: View {
                 if let live = content?.major?.live_rcmd?.playInfo {
                     liveCard(live)
                 }
+                DynamicVoteSection(content: content)
                 if let blocked = content?.major?.blocked {
                     blockedCard(blocked)
                 }
@@ -789,6 +790,7 @@ struct DynamicCardView: View {
             if let pgc = origContent?.major?.pgc {
                 pgcCard(pgc)
             }
+            DynamicVoteSection(content: origContent)
         }
         .padding(10)
         .frame(maxWidth: 560, alignment: .leading)
@@ -830,6 +832,184 @@ struct DynamicCardView: View {
         let fixed = ImageURL.fix(raw)
         guard !fixed.isEmpty, let url = URL(string: fixed) else { return }
         NSWorkspace.shared.open(url)
+    }
+}
+
+// MARK: - 投票动态卡片
+
+/// 统一入口：兼容旧版 `major.vote` 与新版 OPUS 富文本投票节点。
+struct DynamicVoteSection: View {
+    let content: DynamicContent?
+
+    var body: some View {
+        if let vote = content?.major?.vote {
+            DynamicVoteCard(vote: vote)
+        } else if let voteID = content?.major?.opus?.summary?.voteID ?? content?.desc?.voteID {
+            DynamicVoteLoaderCard(voteID: voteID)
+        }
+    }
+}
+
+/// 新版投票节点只带 vote_id，进入视图后再请求 `/x/vote/vote_info` 获取选项与票数。
+struct DynamicVoteLoaderCard: View {
+    let voteID: Int
+    @State private var vote: DynamicVote?
+    @State private var isLoading = true
+
+    var body: some View {
+        Group {
+            if let vote {
+                DynamicVoteCard(vote: vote)
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "checklist")
+                        .font(.ui(11, weight: .semibold))
+                        .foregroundStyle(Palette.pink)
+                    Text("投票")
+                        .font(.ui(11, weight: .medium))
+                        .foregroundStyle(Palette.pink)
+                    Spacer()
+                    if isLoading {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Text("投票加载失败")
+                            .font(.ui(10))
+                            .foregroundStyle(Palette.text3)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: 560, alignment: .leading)
+                .background(Palette.bgThin)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .task(id: voteID) {
+            isLoading = true
+            vote = try? await BiliAPI.voteInfo(voteID: voteID)
+            isLoading = false
+        }
+    }
+}
+
+struct DynamicVoteCard: View {
+    let vote: DynamicVote
+
+    private var totalCount: Int {
+        if let join = vote.join_num, join > 0 { return join }
+        return (vote.options ?? []).reduce(0) { $0 + ($1.cnt ?? 0) }
+    }
+
+    private var isEnded: Bool {
+        if let end = vote.end_time, end > 0, end < Int(Date().timeIntervalSince1970) { return true }
+        return vote.status == 0
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Image(systemName: "checklist")
+                    .font(.ui(11, weight: .semibold))
+                    .foregroundStyle(Palette.pink)
+                Text("投票")
+                    .font(.ui(11, weight: .medium))
+                    .foregroundStyle(Palette.pink)
+                Spacer()
+                Text(isEnded ? "已结束" : "进行中")
+                    .font(.ui(10, weight: .medium))
+                    .foregroundStyle(isEnded ? Palette.text3 : Palette.pink)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background((isEnded ? Palette.text3 : Palette.pink).opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+
+            if let title = vote.title, !title.isEmpty {
+                Text(title)
+                    .font(.ui(13, weight: .semibold))
+                    .foregroundStyle(Palette.text1)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let desc = vote.desc, !desc.isEmpty, desc != vote.title {
+                Text(desc)
+                    .font(.ui(11))
+                    .foregroundStyle(Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let options = vote.options, !options.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(options) { option in
+                        optionRow(option)
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                Text("\(Fmt.count(totalCount)) 人参与")
+                if let choice = vote.choice_cnt, choice > 0 {
+                    Text("· 最多选 \(choice) 项")
+                }
+                Spacer()
+                if let end = vote.end_time, end > 0 {
+                    Text(isEnded ? "投票已截止" : "截止 \(Self.deadlineText(end))")
+                }
+            }
+            .font(.ui(10))
+            .foregroundStyle(Palette.text3)
+        }
+        .padding(10)
+        .frame(maxWidth: 560, alignment: .leading)
+        .background(Palette.bgThin)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Palette.line, lineWidth: 1)
+        }
+    }
+
+    private func optionRow(_ option: DynamicVoteOption) -> some View {
+        let count = option.cnt ?? 0
+        let share = option.share ?? (totalCount > 0 ? Double(count) / Double(totalCount) : 0)
+        let fraction = min(max(share <= 1 ? share : share / 100, 0), 1)
+        let percent = Int((fraction * 100).rounded())
+        let chosen = vote.my_choice?.contains(option.id) ?? false
+        return ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Palette.bg)
+            GeometryReader { geo in
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Palette.pink.opacity(0.16))
+                    .frame(width: geo.size.width * CGFloat(fraction))
+            }
+            HStack(spacing: 8) {
+                if chosen {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.ui(11))
+                        .foregroundStyle(Palette.pink)
+                }
+                Text(option.desc ?? "选项 \(option.id + 1)")
+                    .font(.ui(12))
+                    .foregroundStyle(Palette.text1)
+                    .lineLimit(2)
+                Spacer(minLength: 6)
+                Text("\(count) 票 · \(percent)%")
+                    .font(.ui(10))
+                    .foregroundStyle(Palette.text3)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+        }
+        .frame(minHeight: 34)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    private static func deadlineText(_ timestamp: Int) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "MM-dd HH:mm"
+        return formatter.string(from: date)
     }
 }
 
@@ -907,9 +1087,23 @@ private func dynamicBody(from content: DynamicContent?) -> DynamicBody? {
     if let desc = content?.desc, let text = desc.text, !text.isEmpty {
         return DynamicBody(text: text, emotes: desc.emoteMap, atUsers: desc.atUsers)
     }
-    if let summary = content?.major?.opus?.summary,
-       let text = summary.text, !text.isEmpty {
-        return DynamicBody(text: text, emotes: summary.emoteMap, atUsers: summary.atUsers)
+    if let summary = content?.major?.opus?.summary {
+        // 投票动态的富文本里带有投票节点，标题由下方投票卡片展示；
+        // 去掉投票节点与“我发起了一个投票”前缀，避免标题重复显示两遍。
+        if summary.voteID != nil {
+            let others = (summary.rich_text_nodes ?? []).filter { node in
+                guard node.type != "RICH_TEXT_NODE_TYPE_VOTE" else { return false }
+                let trimmed = (node.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return !trimmed.isEmpty && trimmed != "我发起了一个投票"
+            }
+            let text = others.compactMap(\.text).joined()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            return DynamicBody(text: text, emotes: summary.emoteMap, atUsers: summary.atUsers)
+        }
+        if let text = summary.text, !text.isEmpty {
+            return DynamicBody(text: text, emotes: summary.emoteMap, atUsers: summary.atUsers)
+        }
     }
     return nil
 }
@@ -1016,6 +1210,8 @@ struct DynamicDetailSheet: View {
                             viewer = ImageViewerPayload(images: urls, index: index)
                         }
                     }
+
+                    DynamicVoteSection(content: target.content)
 
                     Rectangle()
                         .fill(Palette.line)
@@ -1235,9 +1431,10 @@ struct DynamicCommentList: View {
         }
     }
 
-    private func replyRow(_ reply: Reply) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            AvatarView(url: ImageURL.thumb(reply.member?.avatar, width: 64, height: 64), size: 32)
+    private func replyRow(_ reply: Reply, isChild: Bool = false) -> AnyView {
+        AnyView(HStack(alignment: .top, spacing: 10) {
+            AvatarView(url: ImageURL.thumb(reply.member?.avatar, width: 64, height: 64),
+                       size: isChild ? 24 : 32)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     Text(reply.member?.uname ?? "匿名用户")
@@ -1288,17 +1485,66 @@ struct DynamicCommentList: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                if let like = reply.like, like > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "hand.thumbsup")
-                        Text(Fmt.count(like))
+                HStack(spacing: 12) {
+                    if let like = reply.like, like > 0 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "hand.thumbsup")
+                            Text(Fmt.count(like))
+                        }
+                        .font(.ui(10))
+                        .foregroundStyle(Palette.text3)
                     }
-                    .font(.ui(10))
-                    .foregroundStyle(Palette.text3)
+                    if !isChild, let count = reply.rcount, count > 0, let rootID = reply.rpid {
+                        Button {
+                            Task { await vm.toggleThread(root: rootID) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("\(count) 条回复")
+                                Image(systemName: vm.expandedThreads.contains(rootID)
+                                      ? "chevron.up" : "chevron.down")
+                            }
+                            .font(.ui(10))
+                            .foregroundStyle(Palette.text3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if !isChild, let rootID = reply.rpid, vm.expandedThreads.contains(rootID) {
+                    threadReplies(rootID)
                 }
             }
             Spacer(minLength: 0)
+        })
+    }
+
+    /// 展开后的回复列表。
+    @ViewBuilder
+    private func threadReplies(_ root: Int) -> some View {
+        let list = vm.replyThreads[root] ?? []
+        VStack(alignment: .leading, spacing: 12) {
+            if vm.loadingThreads.contains(root) && list.isEmpty {
+                ProgressView().controlSize(.mini)
+            }
+            ForEach(list) { child in
+                replyRow(child, isChild: true)
+            }
+            if vm.hasMoreReplies(root) {
+                if vm.loadingThreads.contains(root) {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Button {
+                        Task { await vm.loadMoreReplies(root: root) }
+                    } label: {
+                        Text("加载更多回复")
+                            .font(.ui(10))
+                            .foregroundStyle(Palette.text3)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
+        .padding(.leading, 4)
+        .padding(.top, 2)
     }
 }
 

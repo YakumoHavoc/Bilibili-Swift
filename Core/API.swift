@@ -974,6 +974,16 @@ enum BiliAPI {
         )
     }
 
+    /// 获取投票动态的投票信息（新版 OPUS 富文本投票节点只给 vote_id，需要再查详情）。
+    static func voteInfo(voteID: Int) async throws -> DynamicVote? {
+        let data: VoteInfoData = try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/vote/vote_info",
+            params: ["vote_id": String(voteID)],
+            referer: "https://www.bilibili.com/h5/vote?vote_id=\(voteID)"
+        )
+        return data.vote_info
+    }
+
     /// 某条评论下的回复（楼中楼）。
     static func replyReplies(aid: Int, root: Int, page: Int = 1) async throws -> ReplyData {
         try await BiliClient.shared.get(
@@ -986,6 +996,22 @@ enum BiliAPI {
                 "pn": String(page)
             ],
             referer: "https://www.bilibili.com/video/av\(aid)"
+        )
+    }
+
+    /// 动态等非视频内容的评论回复（楼中楼），oid 与 type 必须和主评论接口一致。
+    static func replyReplies(oid: String, commentType: Int, root: Int,
+                             refererID: String, page: Int = 1) async throws -> ReplyData {
+        try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/v2/reply/reply",
+            params: [
+                "oid": oid,
+                "type": String(commentType),
+                "root": String(root),
+                "ps": "20",
+                "pn": String(page)
+            ],
+            referer: "https://t.bilibili.com/\(refererID)"
         )
     }
 

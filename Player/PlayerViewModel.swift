@@ -255,6 +255,8 @@ final class PlayerViewModel: ObservableObject {
             // 观察者固定在主队列回调，用 assumeIsolated 明确隔离域，避免并发告警。
             MainActor.assumeIsolated {
                 guard let self else { return }
+                // 暂停时不刷新时钟：避免时间回调尾帧或卡顿缓冲阶段造成弹幕/画面抖动。
+                guard self.isPlaying else { return }
                 if self.isLive {
                     self.setCurrentTime(Date().timeIntervalSince(self.liveStart))
                     if !self.liveFrameReady, time.seconds.isFinite, time.seconds > 0.05 {
@@ -561,14 +563,15 @@ final class PlayerViewModel: ObservableObject {
     func upgradeLiveStreamIfNeeded(candidates: [LiveStreamCandidate], current: URL) async {
         // 先给当前节点一点时间出首帧：测速会占用带宽，抢跑反而拖慢开播。
         try? await Task.sleep(nanoseconds: 1_000_000_000)
-        guard !Task.isCancelled, !liveFrameReady else { return }
+        guard !Task.isCancelled, !liveFrameReady, isPlaying else { return }
         guard let choice = await pickLiveStreamURLDetail(candidates) else { return }
-        // 只换到带宽足够的节点，且首帧已经出来时不再打断播放。
+        // 只换到带宽足够的节点，且首帧已经出来或用户已暂停时不再打断播放。
         guard choice.url != current,
               choice.speed >= 1_000_000,
               !liveFrameReady,
               !Task.isCancelled,
               isLive,
+              isPlaying,
               !liveEnded else { return }
         playLiveStream(url: choice.url)
     }

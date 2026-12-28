@@ -181,8 +181,13 @@ struct PlayerView: View {
             }
 
             // 仅声音时保留播放图层（隐藏），避免移除图层导致鼠标悬停跟踪失效、控制栏无法唤出。
-            VideoSurface(player: viewModel.player)
-                .opacity(viewModel.isLive && viewModel.isAudioOnly ? 0 : 1)
+            // 详情区滚到最底、悬浮小窗接管播放时移除主画面图层，避免同一个 AVPlayer 同时挂载两个图层抖动。
+            if collapse < 1 {
+                VideoSurface(player: viewModel.player)
+                    .opacity(viewModel.isLive && viewModel.isAudioOnly ? 0 : 1)
+            } else {
+                Color.black
+            }
 
             if viewModel.isLive, viewModel.isAudioOnly {
                 audioOnlyPlaceholder
@@ -846,25 +851,34 @@ struct PlayerView: View {
                     Text(quality.title)
                 }
             }
+            Divider()
+            Button {
+                startDownload(nil, audioOnly: true)
+            } label: {
+                Text("仅下载音频（M4A）")
+            }
         } label: {
             label()
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("下载视频")
+        .help("下载视频 / 音频")
     }
 
-    func startDownload(_ quality: QualityOption) {
+    func startDownload(_ quality: QualityOption?, audioOnly: Bool = false) {
         guard let source = viewModel.downloadSource else {
             showDownloadNotice("暂无可下载的视频信息")
             return
         }
+        let qualityID = quality?.id ?? viewModel.selectedQuality
+        let displayTitle = quality?.title ?? qualityTitle
         DownloadManager.shared.start(source: source,
-                                     quality: quality.id,
-                                     qualityTitle: quality.title,
-                                     title: viewModel.title)
-        showDownloadNotice("已开始下载：\(quality.title)")
+                                     quality: qualityID,
+                                     qualityTitle: displayTitle,
+                                     title: viewModel.title,
+                                     audioOnly: audioOnly)
+        showDownloadNotice(audioOnly ? "已开始下载音频" : "已开始下载：\(displayTitle)")
     }
 
     func showDownloadNotice(_ text: String) {

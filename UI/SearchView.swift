@@ -173,7 +173,8 @@ struct SearchView: View {
                               views: dto.play ?? 0,
                               danmaku: dto.video_review ?? 0,
                               pubdate: dto.pubdate ?? 0,
-                              badge: dto.typename)
+                              badge: dto.typename,
+                              isCharge: (dto.is_charge_video == 1) || (dto.is_pay == 1) || (dto.badgepay == true))
                 }
                 numPages = data.numPages ?? 1
             } else {
@@ -207,7 +208,8 @@ struct SearchView: View {
                               views: dto.play ?? 0,
                               danmaku: dto.video_review ?? 0,
                               pubdate: dto.pubdate ?? 0,
-                              badge: dto.typename)
+                              badge: dto.typename,
+                              isCharge: (dto.is_charge_video == 1) || (dto.is_pay == 1) || (dto.badgepay == true))
                 }
                 numPages = data.numPages ?? numPages
             } else {

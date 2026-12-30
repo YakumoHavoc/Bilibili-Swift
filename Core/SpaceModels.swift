@@ -68,6 +68,11 @@ struct SpaceVideoDTO: Decodable {
     let created: Int?
     let author: String?
     let mid: Int?
+    /// 充电专属视频标记。
+    let is_charging_arc: Bool?
+    let elec_arc_type: Int?
+    let elec_arc_badge: String?
+    let is_pay: Int?
 }
 
 // MARK: - UP 主合集 / 系列
@@ -128,6 +133,8 @@ struct SpaceArchiveDTO: Decodable {
     let duration: Int?
     let pubdate: Int?
     let stat: SpaceArchiveStat?
+    let is_charging_arc: Bool?
+    let elec_arc_type: Int?
 }
 
 struct SpaceArchiveStat: Decodable {

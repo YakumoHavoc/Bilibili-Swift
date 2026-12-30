@@ -374,14 +374,37 @@ enum BiliAPI {
         )
     }
 
-    /// 视频章节（分段）：UP 主在稿件里划分的时间点，来自播放器信息接口。
-    static func videoChapters(aid: Int, cid: Int) async throws -> [VideoChapter] {
-        let data: PlayerInfoData = try await BiliClient.shared.get(
+    /// 轻量探测视频是否为充电专属：列表接口没有该字段时用于卡片兜底标记。
+    static func videoChargeFlag(bvid: String, cid: Int?) async throws -> Bool {
+        if let cid, cid > 0 {
+            let data: ChargeProbeData = try await BiliClient.shared.get(
+                "https://api.bilibili.com/x/player/v2",
+                params: ["bvid": bvid, "cid": String(cid)],
+                referer: "https://www.bilibili.com/video/\(bvid)/"
+            )
+            return data.is_upower_exclusive == true
+        }
+        let data: ChargeProbeData = try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/web-interface/view",
+            params: ["bvid": bvid],
+            referer: "https://www.bilibili.com/video/\(bvid)/"
+        )
+        return data.is_upower_exclusive == true
+    }
+
+    /// 播放器信息：章节分段与充电专属视频提示。
+    static func videoPlayerInfo(aid: Int, cid: Int) async throws -> PlayerInfoData {
+        try await BiliClient.shared.get(
             "https://api.bilibili.com/x/player/wbi/v2",
             params: ["aid": String(aid), "cid": String(cid)],
             referer: "https://www.bilibili.com/video/av\(aid)",
             signed: true
         )
+    }
+
+    /// 视频章节（分段）：UP 主在稿件里划分的时间点，来自播放器信息接口。
+    static func videoChapters(aid: Int, cid: Int) async throws -> [VideoChapter] {
+        let data = try await videoPlayerInfo(aid: aid, cid: cid)
         return (data.view_points ?? [])
             .compactMap { point in
                 guard let start = point.from else { return nil }
@@ -471,6 +494,20 @@ enum BiliAPI {
         return try await BiliClient.shared.get(
             "https://api.bilibili.com/x/web-interface/history/cursor",
             params: params,
+            referer: "https://www.bilibili.com/account/history"
+        )
+    }
+
+    /// 搜索历史记录（视频投稿）。
+    static func searchHistory(keyword: String, page: Int = 1) async throws -> HistorySearchData {
+        try await BiliClient.shared.get(
+            "https://api.bilibili.com/x/web-interface/history/search",
+            params: [
+                "keyword": keyword,
+                "business": "archive",
+                "pn": String(page),
+                "ps": "20"
+            ],
             referer: "https://www.bilibili.com/account/history"
         )
     }

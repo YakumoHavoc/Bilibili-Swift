@@ -12,6 +12,24 @@ struct MineView: View {
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
 
+    /// 历史记录搜索。
+    @State private var historyKeyword = ""
+    @State private var searchResults: [HistoryCard] = []
+    @State private var searchPage = 1
+    @State private var searchHasMore = false
+    @State private var isSearching = false
+    @State private var isLoadingMoreSearch = false
+    @State private var searchError: String?
+    @State private var searchTask: Task<Void, Never>?
+
+    private var trimmedHistoryKeyword: String {
+        historyKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearchActive: Bool {
+        !trimmedHistoryKeyword.isEmpty
+    }
+
     init(initialTab: MineTab) {
         self.initialTab = initialTab
         _tab = State(initialValue: initialTab)
@@ -43,6 +61,10 @@ struct MineView: View {
                         }
                         .padding(.bottom, 6)
 
+                        if tab == .history {
+                            historySearchBar
+                        }
+
                         content
                     }
                     .padding(Metrics.contentPadding)
@@ -55,6 +77,12 @@ struct MineView: View {
             if BiliClient.shared.isLoggedIn {
                 Task { await refreshCurrentTab() }
             }
+        }
+        .onChange(of: historyKeyword) { _, newValue in
+            scheduleHistorySearch(for: newValue)
+        }
+        .onDisappear {
+            searchTask?.cancel()
         }
     }
 
@@ -76,9 +104,39 @@ struct MineView: View {
 
     // MARK: - 历史
 
+    private var historySearchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.ui(11))
+                .foregroundStyle(Palette.text3)
+            TextField("搜索历史记录", text: $historyKeyword)
+                .textFieldStyle(.plain)
+                .font(.ui(12))
+                .foregroundStyle(Palette.text1)
+            if !historyKeyword.isEmpty {
+                Button {
+                    historyKeyword = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.ui(11))
+                        .foregroundStyle(Palette.text3.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .frame(maxWidth: 420)
+        .background(Palette.bgRegular)
+        .clipShape(Capsule())
+        .padding(.bottom, 4)
+    }
+
     @ViewBuilder
     private var historyContent: some View {
-        if historyItems.isEmpty {
+        if isSearchActive {
+            historySearchContent
+        } else if historyItems.isEmpty {
             emptyText("暂无观看历史")
         } else {
             // 与首页一致的网格布局。
@@ -90,6 +148,95 @@ struct MineView: View {
             } else if historyCursor != nil {
                 Color.clear.frame(height: 2).onAppear { Task { await loadMoreHistory() } }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var historySearchContent: some View {
+        if isSearching && searchResults.isEmpty {
+            LoadingStateView()
+        } else if let searchError, searchResults.isEmpty {
+            ErrorStateView(message: searchError) {
+                Task { await performHistorySearch(keyword: trimmedHistoryKeyword, page: 1, reset: true) }
+            }
+        } else if searchResults.isEmpty {
+            emptyText("未找到相关的历史记录")
+        } else {
+            VideoGrid(videos: searchResults.map(historyCard),
+                      openUp: { mid in app.navigate(.space(mid)) },
+                      onOpen: { video in app.play(video: video) })
+            if isLoadingMoreSearch {
+                ProgressView().controlSize(.small).padding(18)
+            } else if searchHasMore {
+                Color.clear.frame(height: 2).onAppear {
+                    Task { await performHistorySearch(keyword: trimmedHistoryKeyword, page: searchPage + 1, reset: false) }
+                }
+            }
+        }
+    }
+
+    private func scheduleHistorySearch(for value: String) {
+        searchTask?.cancel()
+        let keyword = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if keyword.isEmpty {
+            searchTask = nil
+            searchResults = []
+            searchPage = 1
+            searchHasMore = false
+            searchError = nil
+            isSearching = false
+            isLoadingMoreSearch = false
+            return
+        }
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            await performHistorySearch(keyword: keyword, page: 1, reset: true)
+        }
+    }
+
+    private func performHistorySearch(keyword: String, page: Int, reset: Bool) async {
+        if reset {
+            isSearching = true
+            searchError = nil
+            searchResults = []
+        } else {
+            guard !isLoadingMoreSearch, searchHasMore else { return }
+            isLoadingMoreSearch = true
+        }
+        do {
+            let data = try await BiliAPI.searchHistory(keyword: keyword, page: page)
+            guard keyword == trimmedHistoryKeyword else {
+                if reset { isSearching = false } else { isLoadingMoreSearch = false }
+                return
+            }
+            let mapped = Self.mapHistory(data.list)
+            if reset {
+                searchResults = mapped
+            } else {
+                let known = Set(searchResults.map(\.id))
+                searchResults += mapped.filter { !known.contains($0.id) }
+            }
+            searchPage = page
+            searchHasMore = data.has_more ?? false
+            searchError = nil
+        } catch {
+            guard keyword == trimmedHistoryKeyword else {
+                if reset { isSearching = false } else { isLoadingMoreSearch = false }
+                return
+            }
+            if reset {
+                searchError = error.localizedDescription
+                searchResults = []
+                searchHasMore = false
+            } else {
+                searchHasMore = false
+            }
+        }
+        if reset {
+            isSearching = false
+        } else {
+            isLoadingMoreSearch = false
         }
     }
 
@@ -143,7 +290,12 @@ struct MineView: View {
 
     private func refreshCurrentTab() async {
         switch tab {
-        case .history: await loadHistory(reset: true)
+        case .history:
+            if isSearchActive {
+                await performHistorySearch(keyword: trimmedHistoryKeyword, page: 1, reset: true)
+            } else {
+                await loadHistory(reset: true)
+            }
         case .watchLater: await loadWatchLater()
         }
     }

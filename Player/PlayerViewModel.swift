@@ -121,6 +121,11 @@ final class PlayerViewModel: ObservableObject {
 
     /// 视频章节（分段），为空时播放页不显示章节菜单。
     @Published var chapters: [VideoChapter] = []
+    /// 充电专属视频标记与提示文案。
+    @Published var isChargeExclusive = false
+    @Published var isChargeUnlocked = false
+    @Published var chargeTitle = ""
+    @Published var chargeSubTitle = ""
     /// 互动数据与当前账号的互动状态。
     @Published var likeCount = 0
     @Published var coinCount = 0
@@ -230,6 +235,8 @@ final class PlayerViewModel: ObservableObject {
     var replaySuperChatCursor = 0
     /// 每次开播自增；旧的开播流程（预滚回调）据此失效，避免切歌后误播。
     var playGeneration = 0
+    /// MP4 起播超时后回退 DASH 的任务。
+    var mp4FallbackTask: Task<Void, Never>?
     /// 直播切清晰度的代际计数，丢弃过期响应。
     var qualityGeneration = 0
     /// 定时上报观看进度到账号历史记录。
@@ -336,6 +343,10 @@ final class PlayerViewModel: ObservableObject {
         errorMessage = nil
         upLocation = ""
         chapters = []
+        isChargeExclusive = false
+        isChargeUnlocked = false
+        chargeTitle = ""
+        chargeSubTitle = ""
 
         do {
             switch mode {
@@ -389,6 +400,8 @@ final class PlayerViewModel: ObservableObject {
         pubdate = detail.pubdate ?? 0
         pages = detail.pages ?? []
         currentPageIndex = 0
+        isChargeExclusive = detail.is_upower_exclusive == true
+        isChargeUnlocked = detail.is_upower_play == true
         referer = "https://www.bilibili.com/video/\(detail.bvid ?? identifier)/"
 
         // 合集信息：用于在播放页列出同合集的其他视频。
@@ -1023,12 +1036,28 @@ final class PlayerViewModel: ObservableObject {
         relatedVideos = list
     }
 
-    /// 视频章节（分段），没有章节时保持为空。
+    /// 视频章节（分段）与充电专属视频的详细提示，没有章节时保持为空。
     func loadChapters() async {
         guard let aid, let cid else { return }
-        let list = (try? await BiliAPI.videoChapters(aid: aid, cid: cid)) ?? []
+        let info = try? await BiliAPI.videoPlayerInfo(aid: aid, cid: cid)
         guard self.cid == cid else { return }
-        chapters = list
+        chapters = (info?.view_points ?? [])
+            .compactMap { point in
+                guard let start = point.from else { return nil }
+                let title = (point.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { return nil }
+                return VideoChapter(id: Int(start), start: start, end: point.to ?? start, title: title)
+            }
+            .sorted { $0.start < $1.start }
+
+        if let info, info.is_upower_exclusive == true {
+            isChargeExclusive = true
+            if let play = info.is_upower_play { isChargeUnlocked = play }
+            if let level = info.elec_high_level {
+                chargeTitle = level.title ?? ""
+                chargeSubTitle = level.sub_title ?? ""
+            }
+        }
     }
 
     /// 当前播放视频的 aid 与标识，供播放页的推荐反馈使用。

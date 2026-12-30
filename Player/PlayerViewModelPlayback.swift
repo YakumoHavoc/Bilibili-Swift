@@ -32,6 +32,11 @@ extension PlayerViewModel {
             let item = AVPlayerItem(asset: AVURLAsset(url: url, options: assetOptions()))
             retainDashLoaders([])
             replaceItem(item, duration: nil)
+            // 长视频（例如充电专属完整版）的单文件 MP4 索引体积很大，AVPlayer 可能长时间无法就绪，
+            // 超时仍未起播时自动回退到 DASH 分片播放。
+            if let dashData {
+                scheduleMP4Fallback(item: item, dash: dashData)
+            }
             return
         }
 
@@ -49,6 +54,27 @@ extension PlayerViewModel {
     /// 单文件 MP4 地址（1080P 及以下快速起播用），失败不抛错。
     func fetchMP4PlayURL(cid: Int) async -> PlayURLData? {
         try? await requestPlayURL(cid: cid, fnval: 1)
+    }
+
+    /// MP4 快达到时限仍未就绪时改用 DASH 播放，避免一直停在加载中。
+    func scheduleMP4Fallback(item: AVPlayerItem, dash: PlayURLData) {
+        mp4FallbackTask?.cancel()
+        mp4FallbackTask = Task { [weak self] in
+            for _ in 0..<8 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, let self,
+                      self.player.currentItem === item else { return }
+                if item.status == .readyToPlay {
+                    self.mp4FallbackTask = nil
+                    return
+                }
+                if item.status == .failed { break }
+            }
+            guard !Task.isCancelled, let self,
+                  self.player.currentItem === item else { return }
+            self.mp4FallbackTask = nil
+            try? await self.applyPlayURL(dash)
+        }
     }
 
     func requestPlayURL(cid: Int, fnval: Int) async throws -> PlayURLData {
@@ -130,13 +156,21 @@ extension PlayerViewModel {
                                 headers: [String: String]) async -> DashSelection? {
         var audioURL: URL?
         var audioID: Int?
+        var audioTried = 0
         for track in audios.prefix(3) {
-            guard let raw = track.url, let url = URL(string: raw) else { continue }
-            if await DashResourceLoader.hasIndex(url, headers: headers) {
-                audioURL = url
-                audioID = track.id
-                break
+            var candidates: [String] = []
+            if let url = track.url, !url.isEmpty { candidates.append(url) }
+            candidates.append(contentsOf: track.backups)
+            for value in candidates where audioTried < 6 {
+                guard let url = URL(string: value) else { continue }
+                audioTried += 1
+                if await DashResourceLoader.hasIndex(url, headers: headers) {
+                    audioURL = url
+                    audioID = track.id
+                    break
+                }
             }
+            if audioURL != nil { break }
         }
 
         var tried = 0
@@ -172,6 +206,8 @@ extension PlayerViewModel {
     }
 
     func replaceItem(_ item: AVPlayerItem, duration: Double?) {
+        mp4FallbackTask?.cancel()
+        mp4FallbackTask = nil
         // 点播缓冲 10 秒：足以覆盖高码率分片下载耗时，又不会拖慢起播。
         item.preferredForwardBufferDuration = 10
         setCurrentItem(item)

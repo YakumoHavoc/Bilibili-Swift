@@ -51,6 +51,8 @@ enum Palette {
     static let pink = Color(nsColor: .dynamic(light: NSColor(hex: 0xFB7299), dark: NSColor(hex: 0xD44E7D)))
     static let pinkStrong = Color(hex: 0xFB7299)
     static let blue = Color(hex: 0x00AEEC)
+    /// 充电专属等付费内容标识色。
+    static let gold = Color(hex: 0xE6A23C)
 
     static let bg = Color(nsColor: .dynamic(light: NSColor(hex: 0xFFFFFF), dark: NSColor(hex: 0x17181A)))
     static let bgThin = Color(nsColor: .dynamic(light: NSColor(hex: 0xF6F7F8), dark: NSColor(hex: 0x1E2022)))

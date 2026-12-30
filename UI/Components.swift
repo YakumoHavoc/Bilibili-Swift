@@ -211,6 +211,29 @@ struct CornerBadge: View {
     }
 }
 
+/// 充电专属角标：封面右上角粉色闪电标签，点击后在浏览器打开视频页面。
+struct ChargeCornerBadge: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text("充电专属")
+                    .font(.ui(11, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Palette.pinkStrong)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .help("在浏览器中打开视频页面")
+    }
+}
+
 struct PillTabButton: View {
     let title: String
     let selected: Bool
@@ -364,9 +387,16 @@ struct VideoCardView: View {
 
     @EnvironmentObject private var app: AppState
     @State private var hovering = false
+    @State private var probedCharge = false
+
+    private var showsCharge: Bool {
+        video.isCharge || probedCharge
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // 把充电角标放在点击区域之外的兄弟层，避免被卡片的整卡点击手势吞掉。
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 8) {
             // 用 Color.clear 决定布局尺寸、图片只作叠层：否则封面按原始 16:9 撑开，
             // 会溢出列宽压到相邻卡片上（表现为图片互相重叠）。
             Color.clear
@@ -385,6 +415,7 @@ struct VideoCardView: View {
                 .overlay(alignment: .bottomTrailing) {
                     DurationBadge(seconds: video.duration)
                         .padding(6)
+                        .allowsHitTesting(false)
                 }
                 // 历史记录等场景：封面底部显示观看进度。
                 .overlay(alignment: .bottomLeading) {
@@ -399,11 +430,13 @@ struct VideoCardView: View {
                             .frame(height: 3)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                         }
+                        .allowsHitTesting(false)
                     }
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: Metrics.cardRadius)
                         .stroke(Palette.pink.opacity(hovering ? 0.6 : 0), lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
 
             Text(video.title)
@@ -433,6 +466,12 @@ struct VideoCardView: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onOpen)
+        .task(id: video.id) {
+            guard !video.isCharge, !probedCharge, let bvid = video.bvid, !bvid.isEmpty else { return }
+            if await ChargeDetector.shared.isCharge(bvid: bvid, cid: video.cid) {
+                probedCharge = true
+            }
+        }
         .contextMenu {
             Button("播放", action: onOpen)
             Button("添加到稍后再看") { app.addToWatchLater(video) }
@@ -449,6 +488,17 @@ struct VideoCardView: View {
                 }
             }
         }
+
+            if showsCharge {
+                ChargeCornerBadge {
+                    if let url = URL(string: video.watchURL) {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .padding(6)
+                .zIndex(1)
+            }
+        }
     }
 }
 
@@ -462,8 +512,15 @@ struct VideoRowView: View {
 
     @EnvironmentObject private var app: AppState
     @State private var hovering = false
+    @State private var probedCharge = false
+
+    private var showsCharge: Bool {
+        video.isCharge || probedCharge
+    }
 
     var body: some View {
+        // 角标作为兄弟层叠在整行点击手势之上，避免点击被整行 onTapGesture 吞掉。
+        ZStack(alignment: .topLeading) {
         HStack(alignment: .top, spacing: 14) {
             if let rank {
                 Text(String(format: "%02d", rank))
@@ -480,6 +537,7 @@ struct VideoRowView: View {
                 .overlay(alignment: .bottomTrailing) {
                     DurationBadge(seconds: video.duration)
                         .padding(5)
+                        .allowsHitTesting(false)
                 }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -511,6 +569,12 @@ struct VideoRowView: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onOpen)
+        .task(id: video.id) {
+            guard !video.isCharge, !probedCharge, let bvid = video.bvid, !bvid.isEmpty else { return }
+            if await ChargeDetector.shared.isCharge(bvid: bvid, cid: video.cid) {
+                probedCharge = true
+            }
+        }
         .contextMenu {
             Button("播放", action: onOpen)
             Button("添加到稍后再看") { app.addToWatchLater(video) }
@@ -521,6 +585,18 @@ struct VideoRowView: View {
             if let onOpenUp {
                 Button("打开 UP 主空间", action: onOpenUp)
             }
+        }
+
+        if showsCharge {
+            ChargeCornerBadge {
+                if let url = URL(string: video.watchURL) {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .padding(.leading, (rank == nil ? 8 : 8 + 30 + 14) + 5)
+            .padding(.top, 10 + 5)
+            .zIndex(1)
+        }
         }
     }
 }

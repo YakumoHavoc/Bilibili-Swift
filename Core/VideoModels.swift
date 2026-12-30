@@ -14,6 +14,10 @@ struct FeedVideoDTO: Decodable {
     let owner: Owner?
     let stat: Stat?
     let goto: String?
+    /// 不同列表接口对充电专属视频的标记字段不完全一致，统一在映射时判断。
+    let is_upower_exclusive: Bool?
+    let is_charging_arc: Bool?
+    let is_charge_video: Int?
 }
 
 struct FeedListData: Decodable {
@@ -49,11 +53,14 @@ struct VideoCard: Identifiable, Hashable {
     var badge: String?
     /// 观看进度（秒），仅历史记录等场景使用，用于在封面上画进度条。
     var watchProgress: Int
+    /// 充电专属视频（充电档位专属 / 单片充电）。
+    var isCharge: Bool
 
     init(id: String, bvid: String? = nil, aid: Int? = nil, cid: Int? = nil,
          title: String, cover: String, duration: Int = 0, upName: String = "",
          upFace: String = "", upMid: Int? = nil, views: Int = 0, danmaku: Int = 0,
-         pubdate: Int = 0, badge: String? = nil, watchProgress: Int = 0) {
+         pubdate: Int = 0, badge: String? = nil, watchProgress: Int = 0,
+         isCharge: Bool = false) {
         self.id = id
         self.bvid = bvid
         self.aid = aid
@@ -69,6 +76,7 @@ struct VideoCard: Identifiable, Hashable {
         self.pubdate = pubdate
         self.badge = badge
         self.watchProgress = watchProgress
+        self.isCharge = isCharge
     }
 
     init(dto: FeedVideoDTO) {
@@ -86,7 +94,10 @@ struct VideoCard: Identifiable, Hashable {
                   upMid: dto.owner?.mid,
                   views: dto.stat?.view ?? 0,
                   danmaku: dto.stat?.danmaku ?? 0,
-                  pubdate: dto.pubdate ?? 0)
+                  pubdate: dto.pubdate ?? 0,
+                  isCharge: dto.is_upower_exclusive == true
+                      || dto.is_charging_arc == true
+                      || dto.is_charge_video == 1)
     }
 
     var watchURL: String {
@@ -116,6 +127,9 @@ struct SearchVideoDTO: Decodable {
     let mid: Int?
     let upic: String?
     let typename: String?
+    let is_charge_video: Int?
+    let is_pay: Int?
+    let badgepay: Bool?
 }
 
 struct SearchUserData: Decodable {
@@ -156,6 +170,9 @@ struct VideoDetailData: Decodable {
     let pages: [VideoPage]?
     /// 视频所属的合集（UP 主自行组织），没有合集时为空。
     let ugc_season: UgcSeason?
+    /// 充电专属视频标记，以及当前账号是否已解锁可完整播放。
+    let is_upower_exclusive: Bool?
+    let is_upower_play: Bool?
 }
 
 // MARK: - 视频章节（view_points）
@@ -166,9 +183,24 @@ struct ViewPoint: Decodable {
     let content: String?
 }
 
-/// 播放器信息接口，只取其中的章节字段。
+/// 播放器信息接口：章节与充电专属视频提示。
 struct PlayerInfoData: Decodable {
     let view_points: [ViewPoint]?
+    let is_upower_exclusive: Bool?
+    let is_upower_play: Bool?
+    let elec_high_level: ElecHighLevel?
+}
+
+struct ElecHighLevel: Decodable {
+    let title: String?
+    let sub_title: String?
+    let button_text: String?
+    let jump_url: String?
+}
+
+/// 充电专属视频探测接口的最小响应体。
+struct ChargeProbeData: Decodable {
+    let is_upower_exclusive: Bool?
 }
 
 /// 供播放页使用的章节模型。

@@ -221,7 +221,11 @@ final class SpaceViewModel: ObservableObject {
                   upMid: dto.mid ?? mid,
                   views: dto.play ?? 0,
                   danmaku: dto.comment ?? 0,
-                  pubdate: dto.created ?? 0)
+                  pubdate: dto.created ?? 0,
+                  isCharge: dto.is_charging_arc == true
+                      || dto.elec_arc_type == 1
+                      || !(dto.elec_arc_badge ?? "").isEmpty
+                      || dto.is_pay == 1)
     }
 
     // MARK: - 关注 / 拉黑 / 分组

@@ -83,6 +83,7 @@ final class SpaceCollectionViewModel: ObservableObject {
                   upMid: mid,
                   views: dto.stat?.view ?? 0,
                   danmaku: dto.stat?.danmaku ?? 0,
-                  pubdate: dto.pubdate ?? 0)
+                  pubdate: dto.pubdate ?? 0,
+                  isCharge: dto.is_charging_arc == true || dto.elec_arc_type == 1)
     }
 }

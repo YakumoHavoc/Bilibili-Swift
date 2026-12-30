@@ -97,6 +97,14 @@ extension PlayerView {
         app.navigate(.space(value))
     }
 
+    /// 该评论是否为当前视频 UP 主本人发送。
+    func isUpComment(_ reply: Reply) -> Bool {
+        guard let upMid = viewModel.upMid,
+              let midString = reply.member?.mid,
+              let mid = Int(midString) else { return false }
+        return mid == upMid
+    }
+
     /// 单条评论 / 回复。`isChild` 为真时是楼中楼里的一层。
     /// 楼中楼会递归渲染自身，用 AnyView 打断不透明返回类型的递归推导。
     func commentRow(_ reply: Reply, root: Int?, isChild: Bool) -> AnyView {
@@ -114,6 +122,15 @@ extension PlayerView {
                         .contentShape(Rectangle())
                         .onTapGesture { openUserSpace(reply.member?.mid) }
                         .help("进入该用户主页")
+                    if isUpComment(reply) {
+                        Text("UP")
+                            .font(.ui(9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Palette.pink)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
                     Text(Fmt.relativeDate(reply.ctime ?? 0))
                         .font(.ui(10))
                         .foregroundStyle(Palette.text3)

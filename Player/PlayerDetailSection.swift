@@ -25,6 +25,50 @@ extension PlayerView {
                 .font(.ui(11))
                 .foregroundStyle(Palette.text3)
 
+                if viewModel.isChargeExclusive, !viewModel.isLive {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "bolt.fill")
+                            .font(.ui(13, weight: .semibold))
+                            .foregroundStyle(Palette.gold)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(viewModel.chargeTitle.isEmpty ? "该视频为充电专属视频" : viewModel.chargeTitle)
+                                .font(.ui(12, weight: .semibold))
+                                .foregroundStyle(Palette.text1)
+                            if !viewModel.chargeSubTitle.isEmpty {
+                                Text(viewModel.chargeSubTitle)
+                                    .font(.ui(11))
+                                    .foregroundStyle(Palette.text2)
+                            } else if viewModel.isChargeUnlocked {
+                                Text("已解锁，可完整观看")
+                                    .font(.ui(11))
+                                    .foregroundStyle(Palette.text2)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            openInBrowser()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bolt.fill")
+                                    .font(.ui(10, weight: .bold))
+                                Text("充电专属")
+                                    .font(.ui(10, weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Palette.gold)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                        }
+                        .buttonStyle(.plain)
+                        .help("在浏览器中打开视频页面")
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.gold.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
                 if !viewModel.isLive {
                     HStack(spacing: 10) {
                         AvatarView(url: ImageURL.thumb(viewModel.upFace, width: 96, height: 96), size: 38)
@@ -148,6 +192,13 @@ extension PlayerView {
         }
         }
         .background(Palette.bg)
+    }
+
+    /// 用默认浏览器打开当前视频页面。
+    func openInBrowser() {
+        let id = viewModel.bvid ?? viewModel.aid.map { "av\($0)" } ?? ""
+        guard !id.isEmpty, let url = URL(string: "https://www.bilibili.com/video/\(id)") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     /// 当前视频在合集中的位置（从 1 开始），不在合集内为 0。

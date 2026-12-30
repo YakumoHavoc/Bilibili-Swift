@@ -62,6 +62,17 @@ struct HistoryData: Decodable {
     let list: [HistoryItem]?
 }
 
+struct HistorySearchData: Decodable {
+    let has_more: Bool?
+    let page: HistorySearchPage?
+    let list: [HistoryItem]?
+}
+
+struct HistorySearchPage: Decodable {
+    let pn: Int?
+    let total: Int?
+}
+
 struct HistoryCursor: Decodable {
     let max: Int?
     let view_at: Int?

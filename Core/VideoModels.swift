@@ -55,12 +55,14 @@ struct VideoCard: Identifiable, Hashable {
     var watchProgress: Int
     /// 充电专属视频（充电档位专属 / 单片充电）。
     var isCharge: Bool
+    /// 历史记录场景下的观看时间戳，大于 0 时卡片展示观看时间而不是播放次数。
+    var historyTime: Int
 
     init(id: String, bvid: String? = nil, aid: Int? = nil, cid: Int? = nil,
          title: String, cover: String, duration: Int = 0, upName: String = "",
          upFace: String = "", upMid: Int? = nil, views: Int = 0, danmaku: Int = 0,
          pubdate: Int = 0, badge: String? = nil, watchProgress: Int = 0,
-         isCharge: Bool = false) {
+         isCharge: Bool = false, historyTime: Int = 0) {
         self.id = id
         self.bvid = bvid
         self.aid = aid
@@ -77,6 +79,7 @@ struct VideoCard: Identifiable, Hashable {
         self.badge = badge
         self.watchProgress = watchProgress
         self.isCharge = isCharge
+        self.historyTime = historyTime
     }
 
     init(dto: FeedVideoDTO) {

@@ -457,9 +457,17 @@ struct VideoCardView: View {
                 Text("·")
                     .font(.ui(11))
                     .foregroundStyle(Palette.text3)
-                Text(Fmt.count(video.views))
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.text3)
+                if video.historyTime > 0 {
+                    Text(Fmt.historyTime(video.historyTime))
+                        .font(.ui(12))
+                        .foregroundStyle(Palette.text3)
+                        .lineLimit(1)
+                        .fixedSize()
+                } else {
+                    Text(Fmt.count(video.views))
+                        .font(.ui(12))
+                        .foregroundStyle(Palette.text3)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

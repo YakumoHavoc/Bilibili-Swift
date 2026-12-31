@@ -50,6 +50,13 @@ enum Fmt {
         return formatter
     }()
 
+    private static let hourMinuteFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
     static func count(_ value: Int) -> String {
         switch value {
         case ..<0:
@@ -102,6 +109,23 @@ enum Fmt {
     static func fullDate(_ timestamp: Int) -> String {
         guard timestamp > 0 else { return "" }
         return fullDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+    }
+
+    /// 历史记录的观看时间：今天 / 昨天显示简洁文案，更早显示日期与时间。
+    static func historyTime(_ timestamp: Int) -> String {
+        guard timestamp > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            return "今天 \(hourMinuteFormatter.string(from: date))"
+        }
+        if calendar.isDateInYesterday(date) {
+            return "昨天 \(hourMinuteFormatter.string(from: date))"
+        }
+        if calendar.component(.year, from: date) == calendar.component(.year, from: Date()) {
+            return shortDateTimeFormatter.string(from: date)
+        }
+        return fullDateFormatter.string(from: date)
     }
 
     /// 聊天消息（如醒目留言）的发送时间：当天显示时分秒，跨天带上日期。

@@ -251,7 +251,8 @@ struct MineView: View {
                   upMid: item.upMid,
                   views: 0,
                   pubdate: item.viewAt,
-                  watchProgress: item.progress)
+                  watchProgress: item.progress,
+                  historyTime: item.viewAt)
     }
 
     // MARK: - 稍后再看
